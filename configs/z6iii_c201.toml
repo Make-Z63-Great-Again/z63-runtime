@@ -1,0 +1,5 @@
+[target]
+model="Z6III"
+firmware_version="C2.01"
+component="EG"
+eg_sha256="d78e4d0358f550d9f3a3a9da3a8beee314a3b90de8bcc13117e029f7821cf252"

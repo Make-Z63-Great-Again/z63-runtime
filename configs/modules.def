@@ -1,0 +1,5 @@
+MODULE(video_orient, ORIENT)
+MODULE(shutter_sound, SHUTTER)
+MODULE(grid_unlock, GRID)
+MODULE(lang_switch, LANG)
+MODULE(qr_scan, QR)
