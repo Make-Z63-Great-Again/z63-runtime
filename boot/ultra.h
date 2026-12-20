@@ -25,11 +25,13 @@ typedef struct {
 _Static_assert(offsetof(ultra_boot_t, loader_abi) == 48, "ABI 3 loader");
 _Static_assert(offsetof(ultra_boot_t, boot_drive) == 80, "ABI 3 drive");
 
+#define ULTRA_CONTROL 0x401ff000ULL
+
 static inline int ultra_valid(const ultra_boot_t *b)
 {
     return b && b->abi == 1 && b->bytes >= 144 && b->loader_abi == 3 &&
            b->io && b->io->mount_state && b->target && b->application &&
-           b->control_address == 0x401ff000 && b->arena_address == 0x401a0000 &&
+           b->control_address == ULTRA_CONTROL && b->arena_address == 0x401a0000 &&
            (b->payload_flags & 1) && (b->boot_drive == 'A' || b->boot_drive == 'B');
 }
 #endif

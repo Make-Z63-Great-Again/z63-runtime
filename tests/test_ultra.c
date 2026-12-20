@@ -44,6 +44,22 @@ int main(void)
     boot.bytes = 143;
     assert(!ultra_valid(&boot));
     boot.bytes = 144;
+    boot.bytes = 160; /* ABI 3 may extend its argument tail. */
+    assert(ultra_valid(&boot));
+    boot.control_address += 4096;
+    assert(!ultra_valid(&boot));
+    boot.control_address = ULTRA_CONTROL;
+    boot.payload_flags = 0;
+    assert(!ultra_valid(&boot));
+    boot.payload_flags = 1;
+    boot.io = NULL;
+    assert(!ultra_valid(&boot));
+    boot.io = &io;
+    boot.abi = 2;
+    assert(!ultra_valid(&boot));
+    boot.abi = 1;
+    boot.loader_abi = 4;
+    assert(!ultra_valid(&boot));
     boot.loader_abi = 2;
     assert(!ultra_valid(&boot));
     return 0;

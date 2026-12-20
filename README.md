@@ -1,15 +1,12 @@
 # z63-runtime
 
-Nikon Z6III C2.01 卡载运行时。目标为 [Z63-Ultra-Loader v0.1.0](https://github.com/Make-Z63-Great-Again/Z63-Ultra-Loader/releases/tag/v0.1.0)。仓库只构建卡上的 BOOT、C2.01 Port 和 ZMOD 插件。构建不需要原厂固件、密钥或另一个仓库。
+Nikon Z6III C2.01 卡载运行时。面向 [M6GA-Loader ABI 3](https://github.com/Make-Z63-Great-Again/M6GA-Loader)。仓库只构建卡上的 BOOT、C2.01 Port 和 ZMOD 插件。构建不需要原厂固件、密钥或另一个仓库。
 
 > [!IMPORTANT]
-> 使用前请确保机内已经安装 [Make-Z63-Great-Again/Z63-Ultra-Loader](https://github.com/Make-Z63-Great-Again/Z63-Ultra-Loader) 底座。本仓库的 BOOT 已针对该底座适配。Z63-Ultra 主线的 BOOT 也依赖同一底座，因此安装底座不会妨碍切换到主线项目。切换时只需要更换存储卡上的 Runtime 和插件文件。
+> 本版支持 [M6GA-Loader](https://github.com/Make-Z63-Great-Again/M6GA-Loader)（原 Z63-Ultra-Loader）v0.1.0 和 v0.1.1。已安装 v0.1.0 的用户可以直接更新卡上的文件。准备更新 Loader 的用户请先更新 Runtime，旧版 BOOT 会拒绝新版 Loader。
 >
-> Release 附件或仓库本地的 card_file 目录可以直接复制到 SD 卡或 CFB 卡根目录。也可以按本文档自行编译。
-
-> [!important]
-> 确保机内已安装 [Make-Z63-Great-Again/Z63-Ultra-Loader](https://github.com/Make-Z63-Great-Again/Z63-Ultra-Loader) 底座，本仓库已对该底座进行适配，同时 Z63-Ultra 项目主线的 boot.bin 也依赖该底座，因此安装该底座使用本项目不会影响到您切换到主线项目，只需要更换存储卡内的插件文件即可。
-> 安装完成后，将 release（或者 /card_file/*）中的文件拷贝到存储卡（SD卡或者CFB卡均可）根目录即可，您亦可自行编译。
+> 解压 Release 附件，将 `card_file/` 内的 `FENESTRA/` 和 `NikonRuntime/` 复制到 SD 或 CFB 卡根目录。切换到社区主线时，更换卡上的 BOOT、运行时及配套插件即可。
+>
 > 打开相机后，在 `我的菜单` 最下方有 `Z63RT` 选项，出现该选项说明加载成功。
 > 1. 快门声
 > 将 WAV 文件保存至 NikonRuntime/DATA/shutter_sound/ 下，然后在 `设定菜单 > 照相机声音 > 类型` 下选择自己存入的文件名即可。编译后默认提供一个“哈基米”音频。
@@ -64,7 +61,7 @@ NikonRuntime/modules/qr_scan.zmod
 ```
 
 1. Loader 选择启动盘，并按 ABI 3 调用 [boot/entry.c](boot/entry.c)。BOOT 是 FNB3/FPI1 格式，直接包含 [Runtime](runtime/entry.c)。无需另配 RUNTIME.BIN、MENU25.ON 或旧版 EG 引导器。
-2. BOOT 检查交接参数、原厂服务入口、Loader 的 7,208 字节代码摘要和页表状态。当前只接受已验证的 v0.1.0 构建。相同 ABI 的其他 Loader 构建也可能因代码摘要不同而退出。关机取消信号和挂载状态只在入口调用期间读取。
+2. BOOT 按 Loader ABI 3 和 C2.01 的交接约定检查参数、目标标识、启动分支、原厂服务入口、Loader 预留区的只读可执行映射及运行时内存布局。Loader 的代码长度和 SHA-256 不参与判断。此检查不验证 Loader 二进制的来源或完整性。关机取消信号和挂载状态只在入口调用期间读取。
 3. 从同一盘加载 ports/Z6III-C201.PORT。Port 提供菜单、取景、文件、任务等平台服务，并在初始化阶段尝试加载 DATA/FONT/CN_EXT.HIF。Runtime 根据 autoload.txt 依次校验模块身份和能力。启动清单只包含五个正式插件，卡上不应残留旧的实验模块。切换组合时应同步整个 modules 目录，清理不再使用的旧副本。
 4. [modules.def](configs/modules.def) 定义逻辑插件名和物理短文件名，避免不同文件系统分配不同别名。文件内容仍为 [ZMOD v1](plugins/ZMOD_FORMAT.md)。部分插件沿用旧运行时的数据、字体和声音资源。旧版 USB 调试的文件推送路径仍按原目录处理，不能用它直接替换新目录下的 Port 和插件。
 5. 创建 `NikonRuntime/DISABLE` 可以阻止 Port 和插件启动。`TRACE.ON` 开启启动记录，输出到 `NikonRuntime/BOOT.LOG`。最新一行在表头之后，数值用十六进制表示。drive 为 41 或 42，分别表示 A 或 B。rc、failed 为零且 loaded 符合预期才表示加载成功。启动日志不记录关机是否完成。
@@ -72,7 +69,7 @@ NikonRuntime/modules/qr_scan.zmod
 ## 迁移验证范围
 
 - 主机测试覆盖 A/B 路径、非法盘符、短参数、错误 ABI、容器、权限和插件生命周期。C2.01 Port 和全部插件均已编译，部分功能仍为诊断用途。
-- 使用 v0.1.0 对应的 EG 在 QEMU 虚拟 A 槽上验证默认组合。Runtime 读取一份独立 Port，三个插件成功、零失败。我的菜单增加至 25 行，关机进入 shutdown。
+- QEMU nikon-z63 在虚拟 A 槽使用同一份 64 GiB exFAT 镜像的独立副本，分别测试 Loader v0.1.0（746ddce）和 PR #1（21ecf30）。同一份 BOOT 在两轮中均加载 5 个插件，失败 0 个。我的菜单增加至 25 行，关机进入 shutdown。早先使用 1 GiB exFAT 镜像时未进入运行时，原因未确认。
 - 先前真机验证使用分离的适配层和 RUNTIME.BIN。本仓库的合并入口尚待真机冷启动、SD 卡和软关机唤醒复测。QEMU 的 shutdown 状态无法证明下一次唤醒正常。
 - 迁移保留 [quirc 的许可](plugins/qr_scan/quirc/LICENSE)。本地审阅版本未为项目新增授权条款。
 

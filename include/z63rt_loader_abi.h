@@ -37,8 +37,7 @@ struct z63rt_loader {
                            const z63rt_image_t *);
     /* Checks the live mapping over the full byte range, including RO/NX. */
     int (*check_mapping)(void *, uintptr_t, size_t, uint32_t);
-    /* Verifies the live Loader text bytes and RX mapping against the
-     * installation manifest, following stock copy/remap. */
+    /* Checks the C2.01 Loader RX mappings after the ABI handoff. */
     int (*check_loader)(void *);
     /* Optional services for the minimal C2.00 Port. Protect rounds to full
      * pages and returns success after all necessary TLB synchronization. */

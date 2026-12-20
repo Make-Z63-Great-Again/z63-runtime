@@ -1,7 +1,6 @@
-/* C2.01 card entry for Z63-Ultra-Loader v0.1.0. */
+/* C2.01 card entry for Z63-Ultra-Loader ABI 3. */
 #include "z63rt_loader_abi.h"
 #include "z63_mem.h"
-#include "sha256.h"
 #include "orchestrator.h"
 #include "target_profile.h"
 #include "ultra.h"
@@ -31,7 +30,6 @@ _Static_assert(POOL_END + ALIAS_DELTA <= TARGET_POOL_ALIAS_LIMIT, "image pool ex
 _Static_assert(FILE_BUF + FILE_CAP <= POOL_TABLE, "file staging overlaps tables");
 #define STATE TARGET_STATE
 #define MODULE_STATE TARGET_MODULE_STATE
-#define INSTALL ((uintptr_t)&manifest)
 
 #define CARD_OPEN ((int32_t (*)(const char *, uint32_t, uint32_t))TARGET_CARD_OPEN)
 #define CARD_CLOSE ((int32_t (*)(int32_t))TARGET_CARD_CLOSE)
@@ -43,14 +41,6 @@ _Static_assert(FILE_BUF + FILE_CAP <= POOL_TABLE, "file staging overlaps tables"
 #define UXN (1ULL << 54)
 #define AP_RO (2ULL << 6)
 #define AP_MASK (3ULL << 6)
-
-typedef struct {
-    uint32_t size, startup;
-    uint8_t digest[32];
-    uint32_t services[6];
-} installation_t;
-
-_Static_assert(sizeof(installation_t) == 64, "installation record must be 64 bytes");
 
 typedef struct {
     uint64_t magic;
@@ -323,15 +313,13 @@ static z63_status_t read_file(void *ctx, const char *path, void *out, size_t cap
     return status;
 }
 
-static const installation_t manifest={7208,TARGET_STARTUP_WORD,{92,126,168,94,120,83,139,71,36,53,58,135,188,170,142,30,10,165,14,132,36,230,115,113,133,2,45,117,183,156,13,206},{0xd10543ffu,0xd10503ffu,0xd10543ffu,0xd10543ffu,0xd10503ffu,0xd10543ffu}};
+/* Check both pages in the C2.01 RX reservation, independent of the
+ * Loader build and occupied byte count. The next page is control data. */
+_Static_assert(CAVE + 2 * Z63RT_PAGE == ULTRA_CONTROL, "Loader layout");
 static int loader_ok(void *ctx)
 {
     board_t *board = ctx;
-    const installation_t *install = (const installation_t *)INSTALL;
-    uint8_t digest[32];
-    if (!install->size || install->size > 8192u)
-        return 0;
-    for (uintptr_t page = CAVE; page < CAVE + install->size; page += Z63RT_PAGE) {
+    for (uintptr_t page = CAVE; page < ULTRA_CONTROL; page += Z63RT_PAGE) {
         uint64_t entry = descriptor(page);
         if (!(entry & 1) || !(entry & AP_RO) || (entry & PXN))
             return 0;
@@ -343,24 +331,23 @@ static int loader_ok(void *ctx)
         }
         board->loader_pte = entry;
     }
-    z63_sha256((const void *)CAVE, install->size, digest);
-    if (memcmp(digest, install->digest, sizeof(digest)))
-        return 0;
     return 1;
 }
 
 static int ready(void *ctx, z63rt_identity_t *identity)
 {
     (void)ctx;
-    const installation_t *install = (const installation_t *)INSTALL;
+    static const uint32_t expected[] = {
+        0xd10543ffu, 0xd10503ffu, 0xd10543ffu, 0xd10543ffu, 0xd10503ffu, 0xd10543ffu
+    };
     static const uintptr_t services[] = {
         TARGET_CARD_OPEN, TARGET_CARD_CLOSE, TARGET_CARD_READ,
         TARGET_CARD_WRITE, TARGET_CARD_REMOVE, TARGET_CARD_SEEK
     };
-    if (*(volatile const uint32_t *)STARTUP != install->startup)
+    if (*(volatile const uint32_t *)STARTUP != TARGET_STARTUP_WORD)
         return 0;
     for (unsigned i = 0; i < sizeof(services) / sizeof(*services); ++i) {
-        if (*(volatile const uint32_t *)services[i] != install->services[i])
+        if (*(volatile const uint32_t *)services[i] != expected[i])
             return 0;
     }
     *identity = (z63rt_identity_t)TARGET_IDENTITY;
@@ -475,7 +462,7 @@ static int mounted(const ultra_boot_t *boot)
 
 static int stock_pages(void)
 {
-    return *(volatile const uint32_t *)STARTUP == manifest.startup &&
+    return *(volatile const uint32_t *)STARTUP == TARGET_STARTUP_WORD &&
            descriptor(POOL) == TARGET_POOL_DESCRIPTOR &&
            descriptor(POOL + ALIAS_DELTA) == TARGET_POOL_ALIAS_DESCRIPTOR;
 }
