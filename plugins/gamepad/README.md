@@ -10,7 +10,12 @@ restores the stock handler and writes `mode=0` to the config file.
 
 This includes shutter half/full: `SW0` has `RELEASE_HALF = 0x80000000` and
 `RELEASE_ON = 0x40000000` (verified for half in QEMU). The observed masks are
-the same as the ID_SW0/1/2 name tables.
+the same as the ID_SW0/1/2 name tables. Because the shutter contacts also have
+an independent EXPEED EXT_INT path (INTID 59/60, callback 0x40fc7d7c in the
+two GPIO line objects at 0xa0280c208/0xa0280c230), the module swaps those two
+callback slots while enabled and swallows INTID 59/60 there. The MCU report
+still carries the SW0 shutter bits to x26/BLE; other INTIDs sharing the same
+stock callback are passed through.
 
 ## BLE advertisement
 
