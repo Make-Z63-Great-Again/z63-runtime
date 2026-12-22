@@ -1,13 +1,22 @@
 /* C2.01 real-hardware shutter audio descriptor adapter.
- * Supports direct 48 kHz stereo PCM up to 2.0 s (384 KB) from WAV files on
- * card when selected via shutter_sound.zmod, falling back to 3x linear upsample
- * of the 16 kHz ABI table if needed. Updates the 20 stock shutter PCM
- * descriptors (0xa03ab9640..0xa03ab9778, stride 0x10: uint64_t ptr at +0x00,
- * uint32_t len at +0x08) in RAM. Slot 19 +0x0c holds 0x42 and is untouched. */
+ * Supports direct 48 kHz stereo PCM from WAV files on card when selected via
+ * shutter_sound.zmod, falling back to 3x linear upsample of the 16 kHz ABI
+ * table if needed. Updates the 20 stock shutter PCM descriptors
+ * (0xa03ab9640..0xa03ab9778, stride 0x10: uint64_t ptr at +0x00,
+ * uint32_t len at +0x08) in RAM. Slot 19 +0x0c holds 0x42 and is untouched.
+ *
+ * The shutter engine submits a descriptor as one PCM submission (w1 = byte
+ * length, w2 = 1), and that submission's frame count is 16-bit. At 48 kHz the
+ * useful maximum is therefore 65535 frames. 65472 frames (1364 ms, 261888 B)
+ * is the largest 192-byte-padded (1 ms) buffer below it. A 88208-frame
+ * (1.84 s) WAV is too long for one submission and was silent on camera;
+ * lengths above this cap are truncated here. They cannot be chained through
+ * the stock descriptor path. */
 #define SHUTTER_AUDIO_MAGIC 0x4133365Au
 #define SHUTTER_DESC_BASE 0xa03ab9640ULL
 #define SHUTTER_DESC_COUNT 20u
-#define SHUTTER_PCM_FRAMES 96000u
+#define SHUTTER_PCM_FRAMES 65472u
+_Static_assert(SHUTTER_PCM_FRAMES <= 65535u, "shutter PCM submission frame limit");
 #define SHUTTER_PCM_SAMPLES (SHUTTER_PCM_FRAMES * 2u)
 #define SHUTTER_PCM_BYTES (SHUTTER_PCM_SAMPLES * 2u)
 #define SHUTTER_SILENT_BYTES 7680u
