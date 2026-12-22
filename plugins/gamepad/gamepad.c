@@ -33,6 +33,16 @@ static int poll_registered;
 #define SW_SOURCE_STRIDE 4u
 #define SW_KEY_EVENT_BIT 1u
 
+/* Manufacturer advertisement (company 0xffff), 18 B:
+ * "Z6P" ver=1, seq:u16, sw0:u32, sw1:u32, sw2:u32 (little endian).
+ * sw0 has SW0_DOWN etc and RELEASE_HALF 0x80000000 / RELEASE_ON 0x40000000. */
+#define GAMEPAD_ADV_INTERVAL_US 20000u
+#define GAMEPAD_ADV_PAYLOAD_LEN 18u
+static uint32_t ble_masks[3];
+static uint16_t ble_seq;
+static uint8_t ble_pending = 1;
+static uint8_t ble_active;
+
 static void save_config(void);
 static z63_status_t register_menu(void);
 
@@ -72,6 +82,14 @@ static void restore_switch_hook(void)
     }
 }
 
+static void stop_ble_adv(void)
+{
+    if (ble_active && services->ble != NULL && services->ble_session != NULL) {
+        (void)services->ble->adv_stop(services->ble_session);
+    }
+    ble_active = 0;
+}
+
 static void gamepad_switch_hook(uint32_t event)
 {
     if (!enabled || (event & SW_KEY_EVENT_BIT) == 0u) {
@@ -80,9 +98,11 @@ static void gamepad_switch_hook(uint32_t event)
     }
     uint32_t edge[SW_COUNT];
     uint32_t current[SW_COUNT];
+    uint32_t changed[SW_COUNT];
     for (unsigned i = 0; i < SW_COUNT; ++i) {
         current[i] = sw_raw_read(i);
         edge[i] = current[i] & ~last_sw[i];
+        changed[i] = current[i] ^ last_sw[i];
         last_sw[i] = current[i];
     }
     /* The stock handler's block0 ends with memcpy(x21=xprev, x26=raw, 0x34).
@@ -97,12 +117,17 @@ static void gamepad_switch_hook(uint32_t event)
         enabled = 0;
         save_config();
         restore_switch_hook();
+        stop_ble_adv();
         (void)register_menu();
         (void)services->log_write(2, TAG, "Gamepad mode disabled by Delete");
         return;
     }
-    if ((edge[0] | edge[1] | edge[2]) != 0u) {
-        log_edges(edge);
+    if ((changed[0] | changed[1] | changed[2]) != 0u) {
+        for (unsigned i = 0; i < SW_COUNT; ++i) {
+            ble_masks[i] = current[i];
+        }
+        ble_pending = 1;
+        log_edges(changed);
     }
 }
 
@@ -130,8 +155,35 @@ static void log_edges(const uint32_t edge[SW_COUNT])
 static void switch_tick(void *ctx)
 {
     (void)ctx;
-    if (enabled) {
-        install_switch_hook();  /* the service can re-register its handler */
+    if (!enabled) {
+        return;
+    }
+    install_switch_hook();  /* the service can re-register its handler */
+    if ((ble_pending || !ble_active) && services->ble != NULL &&
+        services->ble_session != NULL) {
+        z63_ble_adv_req_t req = {0};
+        req.struct_size = sizeof(req);
+        req.interval_us = GAMEPAD_ADV_INTERVAL_US;
+        req.company_id = 0xffff;
+        req.payload_len = GAMEPAD_ADV_PAYLOAD_LEN;
+        req.payload[0] = 'Z';
+        req.payload[1] = '6';
+        req.payload[2] = 'P';
+        req.payload[3] = 1;
+        req.payload[4] = (uint8_t)(ble_seq & 0xff);
+        req.payload[5] = (uint8_t)(ble_seq >> 8);
+        for (unsigned i = 0; i < SW_COUNT; ++i) {
+            uint32_t v = ble_masks[i];
+            req.payload[6 + i * 4] = (uint8_t)v;
+            req.payload[7 + i * 4] = (uint8_t)(v >> 8);
+            req.payload[8 + i * 4] = (uint8_t)(v >> 16);
+            req.payload[9 + i * 4] = (uint8_t)(v >> 24);
+        }
+        if (services->ble->adv_set(services->ble_session, &req) == Z63_OK) {
+            ble_active = 1;
+            ble_pending = 0;
+            ++ble_seq;
+        }
     }
 }
 
@@ -180,9 +232,14 @@ static void on_change(uint32_t value, void *ctx)
     sw_snapshot();
     save_config();
     if (enabled) {
+        for (unsigned i = 0; i < SW_COUNT; ++i) {
+            ble_masks[i] = sw_raw_read(i);
+        }
+        ble_pending = 1;
         install_switch_hook();
     } else {
         restore_switch_hook();
+        stop_ble_adv();
     }
     (void)register_menu();
     (void)services->log_write(2, TAG, enabled ? "Gamepad mode enabled" :
@@ -202,6 +259,7 @@ int z63_gamepad_entry(const z63_api_t *api, const z63_mod_ctx_t *ctx)
 {
     if (ctx != NULL && (ctx->flags & Z63_MOD_FLAG_UNLOAD) != 0u) {
         restore_switch_hook();
+        stop_ble_adv();
         if (poll_registered && services != NULL) {
             (void)services->task_poll_register(NULL, (void *)&enabled, 0u);
         }
@@ -214,13 +272,16 @@ int z63_gamepad_entry(const z63_api_t *api, const z63_mod_ctx_t *ctx)
         return Z63_ERR_UNSUPPORTED;
     }
     if (api->struct_size < offsetof(z63_api_t, task_poll_register) +
-                               sizeof(api->task_poll_register)) {
+                               sizeof(api->task_poll_register) ||
+        api->struct_size < offsetof(z63_api_t, ble_session) +
+                               sizeof(api->ble_session)) {
         return Z63_ERR_UNSUPPORTED;
     }
     if ((api->caps & Z63_GAMEPAD_REQUIRED_CAPS) != Z63_GAMEPAD_REQUIRED_CAPS ||
         api->log_write == NULL || api->file_open == NULL || api->file_read == NULL ||
         api->file_write == NULL || api->file_close == NULL ||
-        api->menu_register_item == NULL || api->task_poll_register == NULL) {
+        api->menu_register_item == NULL || api->task_poll_register == NULL ||
+        api->ble == NULL || api->ble_session == NULL) {
         return Z63_ERR_DENIED;
     }
     services = api;
