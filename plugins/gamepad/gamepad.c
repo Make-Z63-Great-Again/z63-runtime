@@ -44,45 +44,23 @@ static int poll_registered;
 #define SHUTTER_STOCK_CB 0x40fc7d7cULL
 static void shutter_gpio_hook(uint32_t intid, uint32_t level);
 
-/* Manufacturer advertisement (company 0xffff), 24 B (ver=2):
- * "Z6P" ver=2, seq:u16, sw0:u32, sw1:u32, sw2:u32, gx:s16, gy:s16, gz:s16 (LE).
+/* Manufacturer advertisement (company 0xffff), 24 B (ver=3):
+ * "Z6P" ver=3, seq:u16, sw0:u32, sw1:u32, sw2:u32,
+ * main_dial:s16, sub_dial:s16, reserved:s16 (little endian).
  * sw0 has SW0_DOWN etc and RELEASE_HALF 0x80000000 / RELEASE_ON 0x40000000.
- * gx/gy/gz are read directly from the body ICM-426xx IMU on EXPEED I2C bank 3
- * (managed by POSTSERV, slave 0x68). The stock firmware only enables the
- * accelerometer (PWR_MGMT0=0x23); we enable the gyro (0x2f) while gamepad
- * mode is active and restore 0x23 on exit. */
+ * main_dial / sub_dial are the cumulative detent counters at x26+16/+20
+ * (0xa0336bdbc / 0xa0336bdc0, ID_ROTSW0/1, verified from 0x40d2b02c..0x40d2b064). */
 #define GAMEPAD_ADV_INTERVAL_US 20000u  /* ADV_IND (connectable) allows 20ms; NONCONN min is 100ms */
 #define GAMEPAD_ADV_PAYLOAD_LEN 24u
-
-#define IMU_I2C_HANDLE_VA  0xa02f88e18ULL  /* uint32_t handle set by POSTSERV */
-#define IMU_SENSOR_TYPE_VA 0xa02f88e1cULL  /* uint8_t: 1 = ICM-426xx (0x68) */
-#define IMU_WRITE_REG_VA   0x40c8c798ULL   /* int (u8 reg, const u8 *data, u32 len) */
-#define IMU_I2C_LOCK_VA    0x40ca72c0ULL   /* int (u32 handle) */
-#define IMU_I2C_UNLOCK_VA  0x40ca73a8ULL   /* int (u32 handle) */
-#define IMU_I2C_XFER_VA    0x40ca7484ULL   /* int (u32 handle, const imu_i2c_xfer_t *) */
-#define IMU_ADDR_ICM       0x68u
-#define IMU_REG_GYRO_X1    0x25u
-#define IMU_REG_PWR_MGMT0  0x4eu
-#define IMU_REG_GYRO_CFG0  0x4fu
-#define IMU_REG_BANK_SEL   0x76u
-
-typedef struct imu_i2c_xfer {
-    uint32_t flags;
-    uint16_t addr;
-    uint16_t pad;
-    const uint8_t *tx;
-    uint8_t *rx;
-    uint32_t tx_len;
-    uint32_t rx_len;
-} imu_i2c_xfer_t;
+#define SW_MAIN_DIAL_OFF 16u  /* 0xa0336bdbc: rear/main command dial */
+#define SW_SUB_DIAL_OFF  20u  /* 0xa0336bdc0: front/sub command dial */
 
 static uint32_t ble_masks[3];
-static int16_t ble_gyro[3];
+static int16_t ble_dials[2];
+static int16_t last_dials[2];
 static uint16_t ble_seq;
 static uint8_t ble_pending = 1;
 static uint8_t ble_active;
-static uint8_t gyro_tick;
-static uint8_t imu_gyro_on;
 
 /* The stock task polling loop (0x40327680) sleeps 50 ms per iteration:
  *   mov w19, #0x32 ; ... ; bl sleep(w0=w19) ; b loop
@@ -105,11 +83,19 @@ static uint32_t sw_raw_read(unsigned bank)
     return *p;
 }
 
+static int16_t sw_dial_read(uintptr_t off)
+{
+    const volatile int32_t *p = (const volatile int32_t *)(uintptr_t)(SW_RAW_BASE + off);
+    return (int16_t)(*p & 0xffff);
+}
+
 static void sw_snapshot(void)
 {
     for (unsigned i = 0; i < SW_COUNT; ++i) {
         last_sw[i] = sw_raw_read(i);
     }
+    last_dials[0] = sw_dial_read(SW_MAIN_DIAL_OFF);
+    last_dials[1] = sw_dial_read(SW_SUB_DIAL_OFF);
 }
 
 typedef void (*switch_handler_fn)(uint32_t);
@@ -190,70 +176,6 @@ static void stop_ble_adv(void)
     ble_active = 0;
 }
 
-static void imu_gyro_enable(void)
-{
-    uint32_t handle = *(const volatile uint32_t *)(uintptr_t)IMU_I2C_HANDLE_VA;
-    uint8_t stype = *(const volatile uint8_t *)(uintptr_t)IMU_SENSOR_TYPE_VA;
-    if (handle == 0u || stype == 0u) return;
-
-    int (*write_reg)(uint8_t, const uint8_t *, uint32_t) =
-        (int (*)(uint8_t, const uint8_t *, uint32_t))(uintptr_t)IMU_WRITE_REG_VA;
-    const uint8_t bank0 = 0x00u;
-    const uint8_t gcfg = 0x46u;  /* +-500 dps, 1 kHz ODR */
-    const uint8_t pwr = 0x2fu;   /* accel LN + gyro LN */
-    (void)write_reg(IMU_REG_BANK_SEL, &bank0, 1u);
-    (void)write_reg(IMU_REG_GYRO_CFG0, &gcfg, 1u);
-    (void)write_reg(IMU_REG_PWR_MGMT0, &pwr, 1u);
-    imu_gyro_on = 1u;
-}
-
-static void imu_gyro_disable(void)
-{
-    if (!imu_gyro_on) return;
-    uint32_t handle = *(const volatile uint32_t *)(uintptr_t)IMU_I2C_HANDLE_VA;
-    uint8_t stype = *(const volatile uint8_t *)(uintptr_t)IMU_SENSOR_TYPE_VA;
-    if (handle != 0u && stype != 0u) {
-        int (*write_reg)(uint8_t, const uint8_t *, uint32_t) =
-            (int (*)(uint8_t, const uint8_t *, uint32_t))(uintptr_t)IMU_WRITE_REG_VA;
-        const uint8_t bank0 = 0x00u;
-        const uint8_t pwr = 0x23u;  /* restore stock: accel LN, gyro OFF */
-        (void)write_reg(IMU_REG_BANK_SEL, &bank0, 1u);
-        (void)write_reg(IMU_REG_PWR_MGMT0, &pwr, 1u);
-    }
-    imu_gyro_on = 0u;
-    ble_gyro[0] = 0;
-    ble_gyro[1] = 0;
-    ble_gyro[2] = 0;
-}
-
-static int imu_gyro_read(int16_t out[3])
-{
-    uint32_t handle = *(const volatile uint32_t *)(uintptr_t)IMU_I2C_HANDLE_VA;
-    uint8_t stype = *(const volatile uint8_t *)(uintptr_t)IMU_SENSOR_TYPE_VA;
-    if (handle == 0u || stype == 0u) return 0;
-
-    int (*i2c_lock)(uint32_t) = (int (*)(uint32_t))(uintptr_t)IMU_I2C_LOCK_VA;
-    int (*i2c_unlock)(uint32_t) = (int (*)(uint32_t))(uintptr_t)IMU_I2C_UNLOCK_VA;
-    int (*i2c_xfer)(uint32_t, const imu_i2c_xfer_t *) =
-        (int (*)(uint32_t, const imu_i2c_xfer_t *))(uintptr_t)IMU_I2C_XFER_VA;
-
-    if (i2c_lock(handle) != 0) return 0;
-
-    uint8_t reg = IMU_REG_GYRO_X1;
-    uint8_t rx[6] = {0};
-    imu_i2c_xfer_t desc = {1u, IMU_ADDR_ICM, 0u, &reg, rx, 1u, 6u};
-    int rc = i2c_xfer(handle, &desc);
-    (void)i2c_unlock(handle);
-
-    if (rc != 0) return 0;
-    for (unsigned i = 0; i < 3u; ++i) {
-        int16_t v = (int16_t)((uint16_t)rx[i * 2u] | ((uint16_t)rx[i * 2u + 1u] << 8));
-        if (v == (int16_t)(-32768)) v = 0;  /* gyro startup sentinel */
-        out[i] = v;
-    }
-    return 1;
-}
-
 static int ble_send_masks(void)
 {
     if (services->ble == NULL || services->ble_session == NULL) return 0;
@@ -264,7 +186,7 @@ static int ble_send_masks(void)
     req.company_id = 0xffff;
     req.payload_len = GAMEPAD_ADV_PAYLOAD_LEN;
     req.payload[0] = 'Z'; req.payload[1] = '6'; req.payload[2] = 'P';
-    req.payload[3] = 2;
+    req.payload[3] = 3;
     req.payload[4] = (uint8_t)(ble_seq & 0xff);
     req.payload[5] = (uint8_t)(ble_seq >> 8);
     for (unsigned i = 0; i < SW_COUNT; ++i) {
@@ -274,11 +196,14 @@ static int ble_send_masks(void)
         req.payload[8 + i * 4] = (uint8_t)(v >> 16);
         req.payload[9 + i * 4] = (uint8_t)(v >> 24);
     }
-    for (unsigned i = 0; i < 3u; ++i) {
-        uint16_t g = (uint16_t)ble_gyro[i];
-        req.payload[18 + i * 2] = (uint8_t)(g & 0xffu);
-        req.payload[19 + i * 2] = (uint8_t)(g >> 8);
-    }
+    uint16_t d0 = (uint16_t)ble_dials[0];
+    uint16_t d1 = (uint16_t)ble_dials[1];
+    req.payload[18] = (uint8_t)(d0 & 0xffu);
+    req.payload[19] = (uint8_t)(d0 >> 8);
+    req.payload[20] = (uint8_t)(d1 & 0xffu);
+    req.payload[21] = (uint8_t)(d1 >> 8);
+    req.payload[22] = 0u;
+    req.payload[23] = 0u;
     if (services->ble->adv_set(services->ble_session, &req) != Z63_OK) return 0;
     ble_active = 1;
     ble_pending = 0;
@@ -318,10 +243,18 @@ static void gamepad_switch_hook(uint32_t event)
         (void)services->log_write(2, TAG, "Gamepad mode disabled by Delete");
         return;
     }
-    if ((changed[0] | changed[1] | changed[2]) != 0u) {
+    int16_t dials[2];
+    dials[0] = sw_dial_read(SW_MAIN_DIAL_OFF);
+    dials[1] = sw_dial_read(SW_SUB_DIAL_OFF);
+    int dial_changed = (dials[0] != last_dials[0]) || (dials[1] != last_dials[1]);
+    last_dials[0] = dials[0];
+    last_dials[1] = dials[1];
+    if ((changed[0] | changed[1] | changed[2]) != 0u || dial_changed) {
         for (unsigned i = 0; i < SW_COUNT; ++i) {
             ble_masks[i] = current[i];
         }
+        ble_dials[0] = dials[0];
+        ble_dials[1] = dials[1];
         ble_pending = 1;  /* switch_tick (host task) sends this within 5ms */
     }
 }
@@ -331,45 +264,29 @@ static void switch_tick(void *ctx)
 {
     (void)ctx;
     if (!enabled) {
-        if (imu_gyro_on) imu_gyro_disable();
         return;
     }
     install_switch_hook();  /* the service can re-register its handler */
-    if (!imu_gyro_on) imu_gyro_enable();
-    /* Fallback poll catches switches (e.g. Fn1/Fn2) that update SW_RAW_BASE
-     * without invoking the switch callback with event bit 0 set. */
+    /* Fallback poll catches switches (e.g. Fn1/Fn2) and command dials that
+     * update SW_RAW_BASE without invoking the switch callback with bit 0. */
     uint32_t diff = 0u;
     uint32_t cur[SW_COUNT];
     for (unsigned i = 0; i < SW_COUNT; ++i) {
         cur[i] = sw_raw_read(i);
         diff |= cur[i] ^ ble_masks[i];
     }
-    if (diff != 0u) {
+    int16_t d0 = sw_dial_read(SW_MAIN_DIAL_OFF);
+    int16_t d1 = sw_dial_read(SW_SUB_DIAL_OFF);
+    if (diff != 0u || d0 != ble_dials[0] || d1 != ble_dials[1]) {
         for (unsigned i = 0; i < SW_COUNT; ++i) {
             ble_masks[i] = cur[i];
             last_sw[i] = cur[i];
         }
+        ble_dials[0] = d0;
+        ble_dials[1] = d1;
+        last_dials[0] = d0;
+        last_dials[1] = d1;
         ble_pending = 1;
-    }
-    /* Sample ICM-426xx gyroscope every 5 ticks (~25ms). */
-    if (imu_gyro_on && ++gyro_tick >= 5u) {
-        gyro_tick = 0u;
-        int16_t g[3];
-        if (imu_gyro_read(g)) {
-            int changed = 0;
-            for (unsigned i = 0; i < 3u; ++i) {
-                int32_t d = (int32_t)g[i] - (int32_t)ble_gyro[i];
-                if (d < 0) d = -d;
-                int32_t ag = g[i] < 0 ? -(int32_t)g[i] : (int32_t)g[i];
-                if (d > 8 || (ag <= 8 && ble_gyro[i] != 0)) changed = 1;
-            }
-            if (changed) {
-                for (unsigned i = 0; i < 3u; ++i) {
-                    ble_gyro[i] = g[i];
-                }
-                ble_pending = 1;
-            }
-        }
     }
     if (ble_pending || !ble_active) (void)ble_send_masks();
 }
@@ -422,10 +339,11 @@ static void on_change(uint32_t value, void *ctx)
         for (unsigned i = 0; i < SW_COUNT; ++i) {
             ble_masks[i] = sw_raw_read(i);
         }
+        ble_dials[0] = sw_dial_read(SW_MAIN_DIAL_OFF);
+        ble_dials[1] = sw_dial_read(SW_SUB_DIAL_OFF);
         ble_pending = 1;
         install_switch_hook();
     } else {
-        imu_gyro_disable();
         restore_switch_hook();
         stop_ble_adv();
     }
@@ -446,7 +364,6 @@ static z63_status_t register_menu(void)
 int z63_gamepad_entry(const z63_api_t *api, const z63_mod_ctx_t *ctx)
 {
     if (ctx != NULL && (ctx->flags & Z63_MOD_FLAG_UNLOAD) != 0u) {
-        imu_gyro_disable();
         restore_switch_hook();
         stop_ble_adv();
         if (poll_registered && services != NULL) {
