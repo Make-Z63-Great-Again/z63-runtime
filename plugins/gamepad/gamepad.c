@@ -47,7 +47,7 @@ static void shutter_gpio_hook(uint32_t intid, uint32_t level);
 /* Manufacturer advertisement (company 0xffff), 18 B:
  * "Z6P" ver=1, seq:u16, sw0:u32, sw1:u32, sw2:u32 (little endian).
  * sw0 has SW0_DOWN etc and RELEASE_HALF 0x80000000 / RELEASE_ON 0x40000000. */
-#define GAMEPAD_ADV_INTERVAL_US 20000u
+#define GAMEPAD_ADV_INTERVAL_US 100000u  /* ADV_NONCONN_IND: BT4.x min is 100ms; 20ms was rejected -> 1.28s default */
 #define GAMEPAD_ADV_PAYLOAD_LEN 18u
 static uint32_t ble_masks[3];
 static uint16_t ble_seq;
