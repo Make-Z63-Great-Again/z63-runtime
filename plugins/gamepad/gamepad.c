@@ -28,24 +28,25 @@ static int poll_registered;
  * stock UI handling.  The raw per-bank masks live at 0xa0336be8c. */
 #define SW_CALLBACK_SLOT 0xa0336bbf8ULL
 #define SW_STOCK_HANDLER 0x40d2ad70ULL
-#define SW_SOURCE_BASE 0xa0336be8cULL
+#define SW_PREV_BASE 0xa0336be8cULL   /* x21: previous switch snapshot */
+#define SW_RAW_BASE 0xa0336bdacULL     /* x26: next raw switch snapshot */
 #define SW_SOURCE_STRIDE 4u
 #define SW_KEY_EVENT_BIT 1u
 
 static void save_config(void);
 static z63_status_t register_menu(void);
 
-static uint32_t sw_source_read(unsigned bank)
+static uint32_t sw_raw_read(unsigned bank)
 {
     const volatile uint32_t *p = (const volatile uint32_t *)(uintptr_t)
-        (SW_SOURCE_BASE + (uintptr_t)bank * SW_SOURCE_STRIDE);
+        (SW_RAW_BASE + (uintptr_t)bank * SW_SOURCE_STRIDE);
     return *p;
 }
 
 static void sw_snapshot(void)
 {
     for (unsigned i = 0; i < SW_COUNT; ++i) {
-        last_sw[i] = sw_source_read(i);
+        last_sw[i] = sw_raw_read(i);
     }
 }
 
@@ -78,10 +79,19 @@ static void gamepad_switch_hook(uint32_t event)
         return;
     }
     uint32_t edge[SW_COUNT];
+    uint32_t current[SW_COUNT];
     for (unsigned i = 0; i < SW_COUNT; ++i) {
-        uint32_t current = sw_source_read(i);
-        edge[i] = current & ~last_sw[i];
-        last_sw[i] = current;
+        current[i] = sw_raw_read(i);
+        edge[i] = current[i] & ~last_sw[i];
+        last_sw[i] = current[i];
+    }
+    /* The stock handler's block0 ends with memcpy(x21=xprev, x26=raw, 0x34).
+     * Reproduce only that state advance so the next scan is armed, without
+     * running the notification/dispatch path that would open the camera UI. */
+    volatile uint32_t *prev = (volatile uint32_t *)(uintptr_t)SW_PREV_BASE;
+    volatile uint32_t *raw = (volatile uint32_t *)(uintptr_t)SW_RAW_BASE;
+    for (unsigned i = 0; i < 0x34u / 4u; ++i) {
+        prev[i] = raw[i];
     }
     if ((edge[1] & SW1_DELETE) != 0u) {
         enabled = 0;
@@ -93,22 +103,6 @@ static void gamepad_switch_hook(uint32_t event)
     }
     if ((edge[0] | edge[1] | edge[2]) != 0u) {
         log_edges(edge);
-    }
-    /* Let the stock handler advance the key-scan pipeline, but restore the
-     * derived UI state afterwards so the key is not visible to the camera. */
-    enum { SW_STATE_WORDS = (SW_SOURCE_BASE - SW_STATE_BASE) / 4u };
-    uint32_t saved[SW_STATE_WORDS];
-    volatile uint32_t *state = (volatile uint32_t *)(uintptr_t)SW_STATE_BASE;
-    for (unsigned i = 0; i < SW_STATE_WORDS; ++i) {
-        saved[i] = state[i];
-    }
-    volatile uint64_t *notify_op = (volatile uint64_t *)(uintptr_t)0xa0282fc08ULL;
-    uint64_t saved_notify_op = *notify_op;
-    *notify_op = 0x40d2b5acULL;  /* a bare ret gadget */
-    ((switch_handler_fn)(uintptr_t)SW_STOCK_HANDLER)(event);
-    *notify_op = saved_notify_op;
-    for (unsigned i = 0; i < SW_STATE_WORDS; ++i) {
-        state[i] = saved[i];
     }
 }
 
