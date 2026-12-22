@@ -54,6 +54,17 @@ static uint16_t ble_seq;
 static uint8_t ble_pending = 1;
 static uint8_t ble_active;
 
+/* The stock task polling loop (0x40327680) sleeps 50 ms per iteration:
+ *   mov w19, #0x32 ; ... ; bl sleep(w0=w19) ; b loop
+ * Shorten that immediate to 5 ms while gamepad mode is enabled so the
+ * BLE HCI state machine and task polls run every stock iteration.  The
+ * instruction is patched through the same executable alias the Port uses. */
+#define STOCK_POLL_SLEEP_VA 0x40327684ULL
+#define STOCK_POLL_SLEEP_ORIG 0x52800653u  /* mov w19,#0x32 */
+#define STOCK_POLL_SLEEP_FAST 0x528000b3u  /* mov w19,#0x5 */
+#define STOCK_TEXT_ALIAS_DELTA 0x9d5a00000ULL
+static uint8_t poll_sleep_patched;
+
 static void save_config(void);
 static z63_status_t register_menu(void);
 
@@ -76,8 +87,39 @@ typedef void (*switch_handler_fn)(uint32_t);
 static void log_edges(const uint32_t edge[SW_COUNT]);
 static void gamepad_switch_hook(uint32_t event);
 
+static void install_fast_poll(void)
+{
+    if (poll_sleep_patched) return;
+    volatile uint32_t *va = (volatile uint32_t *)(uintptr_t)STOCK_POLL_SLEEP_VA;
+    if (*va == STOCK_POLL_SLEEP_ORIG) {
+        volatile uint32_t *alias = (volatile uint32_t *)(uintptr_t)
+            (STOCK_POLL_SLEEP_VA + STOCK_TEXT_ALIAS_DELTA);
+        *alias = STOCK_POLL_SLEEP_FAST;
+        __asm__ volatile("dc cvau, %0\n dsb ish\n ic ivau, %1\n dsb ish\n isb"
+                         :: "r"(alias), "r"(va) : "memory");
+        poll_sleep_patched = 1;
+    } else if (*va == STOCK_POLL_SLEEP_FAST) {
+        poll_sleep_patched = 1;
+    }
+}
+
+static void restore_fast_poll(void)
+{
+    if (!poll_sleep_patched) return;
+    volatile uint32_t *va = (volatile uint32_t *)(uintptr_t)STOCK_POLL_SLEEP_VA;
+    if (*va == STOCK_POLL_SLEEP_FAST) {
+        volatile uint32_t *alias = (volatile uint32_t *)(uintptr_t)
+            (STOCK_POLL_SLEEP_VA + STOCK_TEXT_ALIAS_DELTA);
+        *alias = STOCK_POLL_SLEEP_ORIG;
+        __asm__ volatile("dc cvau, %0\n dsb ish\n ic ivau, %1\n dsb ish\n isb"
+                         :: "r"(alias), "r"(va) : "memory");
+    }
+    poll_sleep_patched = 0;
+}
+
 static void install_switch_hook(void)
 {
+    install_fast_poll();
     volatile uint64_t *slot = (volatile uint64_t *)(uintptr_t)SW_CALLBACK_SLOT;
     uint64_t want = (uint64_t)(uintptr_t)&gamepad_switch_hook;
     if (*slot != want) {
@@ -100,6 +142,7 @@ static void restore_switch_hook(void)
     volatile uint64_t *cb60 = (volatile uint64_t *)(uintptr_t)SHUTTER_CB_SLOT_60;
     if (*cb59 == (uint64_t)(uintptr_t)&shutter_gpio_hook) *cb59 = SHUTTER_STOCK_CB;
     if (*cb60 == (uint64_t)(uintptr_t)&shutter_gpio_hook) *cb60 = SHUTTER_STOCK_CB;
+    restore_fast_poll();
 }
 
 static void shutter_gpio_hook(uint32_t intid, uint32_t level)
@@ -116,6 +159,32 @@ static void stop_ble_adv(void)
         (void)services->ble->adv_stop(services->ble_session);
     }
     ble_active = 0;
+}
+
+static int ble_send_masks(void)
+{
+    if (services->ble == NULL || services->ble_session == NULL) return 0;
+    z63_ble_adv_req_t req = {0};
+    req.struct_size = sizeof(req);
+    req.interval_us = GAMEPAD_ADV_INTERVAL_US;
+    req.company_id = 0xffff;
+    req.payload_len = GAMEPAD_ADV_PAYLOAD_LEN;
+    req.payload[0] = 'Z'; req.payload[1] = '6'; req.payload[2] = 'P';
+    req.payload[3] = 1;
+    req.payload[4] = (uint8_t)(ble_seq & 0xff);
+    req.payload[5] = (uint8_t)(ble_seq >> 8);
+    for (unsigned i = 0; i < SW_COUNT; ++i) {
+        uint32_t v = ble_masks[i];
+        req.payload[6 + i * 4] = (uint8_t)v;
+        req.payload[7 + i * 4] = (uint8_t)(v >> 8);
+        req.payload[8 + i * 4] = (uint8_t)(v >> 16);
+        req.payload[9 + i * 4] = (uint8_t)(v >> 24);
+    }
+    if (services->ble->adv_set(services->ble_session, &req) != Z63_OK) return 0;
+    ble_active = 1;
+    ble_pending = 0;
+    ++ble_seq;
+    return 1;
 }
 
 static void gamepad_switch_hook(uint32_t event)
@@ -155,7 +224,9 @@ static void gamepad_switch_hook(uint32_t event)
             ble_masks[i] = current[i];
         }
         ble_pending = 1;
-        log_edges(changed);
+        /* Best effort right from the switch callback; leave pending=1 on
+         * failure so switch_tick retries. */
+        if (!ble_send_masks()) log_edges(changed);
     }
 }
 
@@ -187,32 +258,7 @@ static void switch_tick(void *ctx)
         return;
     }
     install_switch_hook();  /* the service can re-register its handler */
-    if ((ble_pending || !ble_active) && services->ble != NULL &&
-        services->ble_session != NULL) {
-        z63_ble_adv_req_t req = {0};
-        req.struct_size = sizeof(req);
-        req.interval_us = GAMEPAD_ADV_INTERVAL_US;
-        req.company_id = 0xffff;
-        req.payload_len = GAMEPAD_ADV_PAYLOAD_LEN;
-        req.payload[0] = 'Z';
-        req.payload[1] = '6';
-        req.payload[2] = 'P';
-        req.payload[3] = 1;
-        req.payload[4] = (uint8_t)(ble_seq & 0xff);
-        req.payload[5] = (uint8_t)(ble_seq >> 8);
-        for (unsigned i = 0; i < SW_COUNT; ++i) {
-            uint32_t v = ble_masks[i];
-            req.payload[6 + i * 4] = (uint8_t)v;
-            req.payload[7 + i * 4] = (uint8_t)(v >> 8);
-            req.payload[8 + i * 4] = (uint8_t)(v >> 16);
-            req.payload[9 + i * 4] = (uint8_t)(v >> 24);
-        }
-        if (services->ble->adv_set(services->ble_session, &req) == Z63_OK) {
-            ble_active = 1;
-            ble_pending = 0;
-            ++ble_seq;
-        }
-    }
+    if (ble_pending || !ble_active) (void)ble_send_masks();
 }
 
 static void load_config(void)
@@ -265,6 +311,7 @@ static void on_change(uint32_t value, void *ctx)
         }
         ble_pending = 1;
         install_switch_hook();
+        (void)ble_send_masks();
     } else {
         restore_switch_hook();
         stop_ble_adv();

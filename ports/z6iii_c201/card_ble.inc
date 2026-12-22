@@ -404,9 +404,9 @@ static void ble_hci_poll(uint64_t now)
         uint8_t p[1] = {0x00};
         if (ble_hci_submit(0x200au, p, sizeof(p))) {
             b->adv_stage = 0;
-            b->hci_next_ms = now + 40u;
+            b->hci_next_ms = now + 3u;
         } else {
-            b->hci_next_ms = now + 20u;
+            b->hci_next_ms = now + 2u;
         }
         return;
     }
@@ -415,9 +415,9 @@ static void ble_hci_poll(uint64_t now)
         uint8_t p[2] = {0x00, 0x00};
         if (ble_hci_submit(0x200cu, p, sizeof(p))) {
             b->scan_stage = 0;
-            b->hci_next_ms = now + 40u;
+            b->hci_next_ms = now + 3u;
         } else {
-            b->hci_next_ms = now + 20u;
+            b->hci_next_ms = now + 2u;
         }
         return;
     }
@@ -426,9 +426,9 @@ static void ble_hci_poll(uint64_t now)
         uint8_t p[7] = {0x00, 0x60, 0x00, 0x30, 0x00, 0x00, 0x00};
         if (ble_hci_submit(0x200bu, p, sizeof(p))) {
             b->scan_stage = 1;
-            b->hci_next_ms = now + 40u;
+            b->hci_next_ms = now + 3u;
         } else {
-            b->hci_next_ms = now + 20u;
+            b->hci_next_ms = now + 2u;
         }
         return;
     }
@@ -437,9 +437,9 @@ static void ble_hci_poll(uint64_t now)
         uint8_t p[2] = {0x01, 0x00};
         if (ble_hci_submit(0x200cu, p, sizeof(p))) {
             b->scan_stage = 2;
-            b->hci_next_ms = now + 40u;
+            b->hci_next_ms = now + 3u;
         } else {
-            b->hci_next_ms = now + 20u;
+            b->hci_next_ms = now + 2u;
         }
         return;
     }
@@ -448,9 +448,9 @@ static void ble_hci_poll(uint64_t now)
         uint8_t p[1] = {0x00};
         if (ble_hci_submit(0x200au, p, sizeof(p))) {
             b->adv_stage = 0;
-            b->hci_next_ms = now + 40u;
+            b->hci_next_ms = now + 3u;
         } else {
-            b->hci_next_ms = now + 20u;
+            b->hci_next_ms = now + 2u;
         }
         return;
     }
@@ -462,9 +462,9 @@ static void ble_hci_poll(uint64_t now)
         uint8_t p[15] = {slo, shi, slo, shi, 0x03, 0, 0, 0, 0, 0, 0, 0, 0, 0x07, 0x00};
         if (ble_hci_submit(0x2006u, p, sizeof(p))) {
             b->adv_stage = 1;
-            b->hci_next_ms = now + 40u;
+            b->hci_next_ms = now + 3u;
         } else {
-            b->hci_next_ms = now + 20u;
+            b->hci_next_ms = now + 2u;
         }
         return;
     }
@@ -479,9 +479,9 @@ static void ble_hci_poll(uint64_t now)
             if (b->adv_stage == 1u)
                 b->adv_stage = 2;
             b->adv_dirty = 0;
-            b->hci_next_ms = now + 40u;
+            b->hci_next_ms = now + 3u;
         } else {
-            b->hci_next_ms = now + 20u;
+            b->hci_next_ms = now + 2u;
         }
         return;
     }
@@ -490,9 +490,9 @@ static void ble_hci_poll(uint64_t now)
         uint8_t p[1] = {0x01};
         if (ble_hci_submit(0x200au, p, sizeof(p))) {
             b->adv_stage = 3;
-            b->hci_next_ms = now + 40u;
+            b->hci_next_ms = now + 3u;
         } else {
-            b->hci_next_ms = now + 20u;
+            b->hci_next_ms = now + 2u;
         }
         return;
     }
