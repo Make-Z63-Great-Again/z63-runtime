@@ -81,8 +81,8 @@ typedef struct imu_i2c_xfer {
 } imu_i2c_xfer_t;
 
 static uint32_t ble_masks[3];
+static int32_t accum_dials[2];
 static int16_t ble_dials[2];
-static int16_t last_dials[2];
 static int16_t ble_gyro[2];
 static uint16_t ble_seq;
 static uint8_t ble_pending = 1;
@@ -111,10 +111,10 @@ static uint32_t sw_raw_read(unsigned bank)
     return *p;
 }
 
-static int16_t sw_dial_read(uintptr_t off)
+static int32_t sw_dial_read_s32(uintptr_t off)
 {
     const volatile int32_t *p = (const volatile int32_t *)(uintptr_t)(SW_RAW_BASE + off);
-    return (int16_t)(*p & 0xffff);
+    return *p;
 }
 
 static void sw_snapshot(void)
@@ -122,8 +122,6 @@ static void sw_snapshot(void)
     for (unsigned i = 0; i < SW_COUNT; ++i) {
         last_sw[i] = sw_raw_read(i);
     }
-    last_dials[0] = sw_dial_read(SW_MAIN_DIAL_OFF);
-    last_dials[1] = sw_dial_read(SW_SUB_DIAL_OFF);
 }
 
 typedef void (*switch_handler_fn)(uint32_t);
@@ -334,18 +332,19 @@ static void gamepad_switch_hook(uint32_t event)
         (void)services->log_write(2, TAG, "Gamepad mode disabled by Delete");
         return;
     }
-    int16_t dials[2];
-    dials[0] = sw_dial_read(SW_MAIN_DIAL_OFF);
-    dials[1] = sw_dial_read(SW_SUB_DIAL_OFF);
-    int dial_changed = (dials[0] != last_dials[0]) || (dials[1] != last_dials[1]);
-    last_dials[0] = dials[0];
-    last_dials[1] = dials[1];
+    int32_t d0 = sw_dial_read_s32(SW_MAIN_DIAL_OFF);
+    int32_t d1 = sw_dial_read_s32(SW_SUB_DIAL_OFF);
+    int dial_changed = (d0 != 0) || (d1 != 0);
+    if (dial_changed) {
+        accum_dials[0] += d0;
+        accum_dials[1] += d1;
+        ble_dials[0] = (int16_t)(accum_dials[0] & 0xffff);
+        ble_dials[1] = (int16_t)(accum_dials[1] & 0xffff);
+    }
     if ((changed[0] | changed[1] | changed[2]) != 0u || dial_changed) {
         for (unsigned i = 0; i < SW_COUNT; ++i) {
             ble_masks[i] = current[i];
         }
-        ble_dials[0] = dials[0];
-        ble_dials[1] = dials[1];
         ble_pending = 1;  /* switch_tick (host task) sends this within 5ms */
     }
 }
@@ -360,25 +359,21 @@ static void switch_tick(void *ctx)
     }
     install_switch_hook();  /* the service can re-register its handler */
     if (!imu_gyro_on) imu_gyro_enable();
-    /* Fallback poll catches switches (e.g. Fn1/Fn2) and command dials that
-     * update SW_RAW_BASE without invoking the switch callback with bit 0. */
+    /* Fallback poll catches switches (e.g. Fn1/Fn2) that update SW_RAW_BASE
+     * without invoking the switch callback with bit 0. Dials are accumulated
+     * solely inside gamepad_switch_hook() so transient deltas are never lost
+     * or double-counted. */
     uint32_t diff = 0u;
     uint32_t cur[SW_COUNT];
     for (unsigned i = 0; i < SW_COUNT; ++i) {
         cur[i] = sw_raw_read(i);
         diff |= cur[i] ^ ble_masks[i];
     }
-    int16_t d0 = sw_dial_read(SW_MAIN_DIAL_OFF);
-    int16_t d1 = sw_dial_read(SW_SUB_DIAL_OFF);
-    if (diff != 0u || d0 != ble_dials[0] || d1 != ble_dials[1]) {
+    if (diff != 0u) {
         for (unsigned i = 0; i < SW_COUNT; ++i) {
             ble_masks[i] = cur[i];
             last_sw[i] = cur[i];
         }
-        ble_dials[0] = d0;
-        ble_dials[1] = d1;
-        last_dials[0] = d0;
-        last_dials[1] = d1;
         ble_pending = 1;
     }
     /* Sample ICM-426xx gyro X/Y every 5 ticks (~25ms); receiver decides use. */
@@ -451,8 +446,10 @@ static void on_change(uint32_t value, void *ctx)
         for (unsigned i = 0; i < SW_COUNT; ++i) {
             ble_masks[i] = sw_raw_read(i);
         }
-        ble_dials[0] = sw_dial_read(SW_MAIN_DIAL_OFF);
-        ble_dials[1] = sw_dial_read(SW_SUB_DIAL_OFF);
+        accum_dials[0] = 0;
+        accum_dials[1] = 0;
+        ble_dials[0] = 0;
+        ble_dials[1] = 0;
         ble_pending = 1;
         install_switch_hook();
     } else {
