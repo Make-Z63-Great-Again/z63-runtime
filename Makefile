@@ -14,7 +14,7 @@ CARD_PORT_SOURCE := z6iii_c201
 CARD_PORT_VERSION := c201
 CARD_PORT := $(CARD_DIR)/ports/z6iii-c201.port
 BOOT := $(CARD_DIR)/FENESTRA/BOOT.BIN
-MODULES ?= video_orient shutter_sound grid_unlock lang_switch qr_scan
+MODULES ?= video_orient shutter_sound grid_unlock lang_switch qr_scan gamepad
 .DELETE_ON_ERROR:
 .PHONY: all boot port plugins card test clean
 all: boot port plugins card

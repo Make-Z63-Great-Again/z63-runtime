@@ -23,13 +23,18 @@ $(BUILD)/lang_switch.elf: plugins/lang_switch/lang_switch.c plugins/lang_switch/
 	"$(LD_LLD)" -pie -z max-page-size=4096 --no-undefined -T plugins/module.ld $(BUILD)/lang_switch.o -o $@
 $(BUILD)/qr_scan.elf: $(QR_OBJECTS) plugins/module.ld
 	"$(LD_LLD)" -pie -z max-page-size=4096 --no-undefined -T plugins/module.ld $(QR_OBJECTS) -o $@
+$(BUILD)/gamepad.elf: plugins/gamepad/gamepad.c plugins/gamepad/gamepad.h plugins/module.ld include/zmod_abi.h
+	@mkdir -p $(BUILD)
+	"$(CLANG_AARCH64)" --target=aarch64-none-elf $(CFLAGS_CORE) -Iplugins/gamepad -O2 -fPIE -ffreestanding -fno-common -c plugins/gamepad/gamepad.c -o $(BUILD)/gamepad.o
+	"$(LD_LLD)" -pie -z max-page-size=4096 --no-undefined -T plugins/module.ld $(BUILD)/gamepad.o -o $@
 .PHONY: plugin-set
-plugin-set: $(CARD_DIR)/modules/video_orient.zmod $(CARD_DIR)/modules/shutter_sound.zmod $(CARD_DIR)/modules/grid_unlock.zmod $(CARD_DIR)/modules/lang_switch.zmod $(CARD_DIR)/modules/qr_scan.zmod
+plugin-set: $(CARD_DIR)/modules/video_orient.zmod $(CARD_DIR)/modules/shutter_sound.zmod $(CARD_DIR)/modules/grid_unlock.zmod $(CARD_DIR)/modules/lang_switch.zmod $(CARD_DIR)/modules/qr_scan.zmod $(CARD_DIR)/modules/gamepad.zmod
 $(CARD_DIR)/modules/video_orient.zmod: MOD_FLAGS := --kind ext --caps 0x15
 $(CARD_DIR)/modules/shutter_sound.zmod: MOD_FLAGS := --kind ext --caps 0x55
 $(CARD_DIR)/modules/grid_unlock.zmod: MOD_FLAGS := --kind ext --caps 0x55
 $(CARD_DIR)/modules/lang_switch.zmod: MOD_FLAGS := --kind ext --caps 0x50
 $(CARD_DIR)/modules/qr_scan.zmod: MOD_FLAGS := --kind ext --caps 0x72
+$(CARD_DIR)/modules/gamepad.zmod: MOD_FLAGS := --kind ext --caps 0x15
 $(CARD_DIR)/modules/%.zmod: $(BUILD)/%.elf $(TARGET_PROFILE) $(CARD_TOOLS)
 	@mkdir -p $(@D)
 	python3 plugins/tools/elf_to_zmod.py $< -o $@ --target-fw-sha256 "$(PROFILE_EG_SHA)" $(MOD_FLAGS) >/dev/null
