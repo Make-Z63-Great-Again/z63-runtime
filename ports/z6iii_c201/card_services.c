@@ -77,7 +77,7 @@ typedef struct {
  native_list_t *dynamic_lists[NATIVE_DYNAMIC_COUNT];z63_native_list_registration_t dynamic_registration[NATIVE_DYNAMIC_COUNT];
  z63_wifi_ops_t wifi_ops;z63_wifi_status_t wifi_status;uint64_t wifi_ready;
  grid_adapter_t *grid;native_enum_state_t *enums[5];
- char *directory_index,directory_prefix[128];uint32_t directory_open,directory_position;
+ int32_t directory_handle;uint32_t directory_open;
  uint8_t *nor_raster,*nor_planes,*action_stack,*nand_dma,*io_bounce;
  shutter_audio_state_t *shutter_audio;
  font_ext_state_t *font_ext;
@@ -223,46 +223,53 @@ static int64_t f_seek(int32_t fd,int64_t off,uint32_t whence){
  ((int32_t (*)(int32_t,int32_t,uint32_t,uint32_t *))0x402e384cULL)(fd,(int32_t)off,whence,&position);
  return position==UINT32_MAX?Z63_ERR_IO:(int64_t)position;
 }
-/* A package index is card content, never an embedded file list. Entries are
- * canonical relative paths, TAB, byte length, LF; directories end in slash.
- * Each file is checked through the native FAT API before it is returned. */
+/* Enumerate on the boot drive. A build-time manifest cannot see user WAVs. */
+#define DIR_OPEN ((uint32_t (*)(const char *,int32_t *))0x402e695cULL)
+#define DIR_NEXT ((uint32_t (*)(int32_t,void *))0x402e6a0cULL)
+#define DIR_CLOSE ((uint32_t (*)(int32_t))0x402e6a5cULL)
 static int32_t directory_open(const char *path){
  if(!path||STATE->directory_open)return Z63_ERR_BUSY;
- if(path[0]=='N'&&path[1]=='i'&&path[2]=='k'&&path[3]=='o'&&path[4]=='n'&&path[5]=='R'&&path[6]=='u'&&path[7]=='n'&&path[8]=='t'&&path[9]=='i'&&path[10]=='m'&&path[11]=='e'&&path[12]=='/')path+=13;
- unsigned n=0;while(path[n]){if(n>=126||path[n]=='.'||path[n]=='\\')return Z63_ERR_INVALID;n++;}
- memcpy(STATE->directory_prefix,path,n);if(n&&path[n-1]!='/')STATE->directory_prefix[n++]='/';STATE->directory_prefix[n]=0;
- int32_t fd=f_open("NikonRuntime/diridx.txt",Z63_O_RDONLY);if(fd<0)return fd;
- STATE->directory_index=ALLOC(4096,0);
- if(!STATE->directory_index){f_close(fd);return Z63_ERR_NOMEM;}
- int32_t got=f_read(fd,STATE->directory_index,4095);
- z63_status_t rc=f_close(fd);
- if(got<0||rc!=Z63_OK){FREE(STATE->directory_index);STATE->directory_index=NULL;return Z63_ERR_IO;}
- STATE->directory_index[got]=0;STATE->directory_position=0;STATE->directory_open=1;return 1;
+ char dir[160];
+ if(!native_path(dir,path))return Z63_ERR_INVALID;
+ unsigned n=0;while(dir[n])n++;
+ if(n<=3)return Z63_ERR_INVALID;
+ if(dir[n-1]=='\\')dir[n-1]=0;
+ int32_t handle=-1;
+ if(DIR_OPEN(dir,&handle)||handle<0)return Z63_ERR_IO;
+ STATE->directory_handle=handle;
+ STATE->directory_open=1;
+ return 1;
 }
 static z63_status_t directory_read(int32_t fd,z63_dir_entry_t *entry){
  if(fd!=1||!STATE->directory_open||!entry)return Z63_ERR_INVALID;
- char *p=STATE->directory_index+STATE->directory_position;
- unsigned prefix=0;while(STATE->directory_prefix[prefix])prefix++;
- while(*p){
-  char name[192];unsigned n=0;uint32_t size=0;
-  while(*p&&*p!='\t'&&n<sizeof(name)-1)name[n++]=*p++;
-  if(*p++!='\t')return Z63_ERR_IO;name[n]=0;
-  while(*p>='0'&&*p<='9'){if(size>UINT32_MAX/10)return Z63_ERR_IO;size=size*10+(*p++-'0');}
-  if(*p++!='\n')return Z63_ERR_IO;STATE->directory_position=p-STATE->directory_index;
-  if(n<=prefix||memcmp(name,STATE->directory_prefix,prefix))continue;
-  int directory=name[n-1]=='/';if(directory)name[--n]=0;
-  unsigned leaf=n-prefix;if(!leaf||leaf>=sizeof(entry->name))continue;
-  unsigned i;for(i=prefix;i<n;i++)if(name[i]=='/')break;if(i<n)continue;
-  memset(entry,0,sizeof(*entry));memcpy(entry->name,name+prefix,leaf+1);
-  entry->type=directory?Z63_DIR_ENTRY_DIR:Z63_DIR_ENTRY_FILE;
-  if(!directory){char path[200];memcpy(path,"NikonRuntime/",13);memcpy(path+13,name,n+1);
-   int32_t check=f_open(path,Z63_O_RDONLY);if(check<0)continue;
-   int64_t actual=f_seek(check,0,Z63_SEEK_END);if(f_close(check)!=Z63_OK||actual<0||actual>UINT32_MAX)return Z63_ERR_IO;
-   entry->size_bytes=(uint32_t)actual;
-  }return Z63_OK;
- }return Z63_ERR_IO;
+ for(;;){
+  uint8_t raw[0x220] __attribute__((aligned(8)))={0};
+  uint32_t rc=DIR_NEXT(STATE->directory_handle,raw);
+  if(rc==0x80000030u)return Z63_ERR_UNAVAILABLE;
+  if(rc)return Z63_ERR_IO;
+  if(raw[0x20e]&0x0eu)continue;
+  unsigned lfn=raw[14]||raw[15],i;
+  for(i=0;i<(lfn?sizeof(entry->name):13u);i++){
+   unsigned c=lfn?(unsigned)raw[14+2*i]+256u*raw[15+2*i]:raw[i];
+   if(!c)break;
+   if(!((c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9')||
+        c=='_'||c=='-'||c=='.')){i=0;break;}
+   entry->name[i]=(char)(c>='A'&&c<='Z'?c+32:c);
+  }
+  if(!i||i>=(lfn?sizeof(entry->name):13u)||entry->name[0]=='.')continue;
+  entry->name[i]=0;
+  entry->type=(raw[0x20e]&16)?Z63_DIR_ENTRY_DIR:Z63_DIR_ENTRY_FILE;
+  uint64_t size;memcpy(&size,raw+0x218,8);
+  entry->size_bytes=size>UINT32_MAX?UINT32_MAX:(uint32_t)size;
+  return Z63_OK;
+ }
 }
-static z63_status_t directory_close(int32_t fd){if(fd!=1||!STATE->directory_open)return Z63_ERR_INVALID;FREE(STATE->directory_index);STATE->directory_index=NULL;STATE->directory_open=0;return Z63_OK;}
+static z63_status_t directory_close(int32_t fd){
+ if(fd!=1||!STATE->directory_open)return Z63_ERR_INVALID;
+ STATE->directory_open=0;
+ return DIR_CLOSE(STATE->directory_handle)?Z63_ERR_IO:Z63_OK;
+}
+
 
 /* Guarded session records: compare every byte; these are shadow records, never
  * undocumented sensor/ISP hardware writes. First CAS seeds the declared baseline. */

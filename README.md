@@ -3,13 +3,13 @@
 Nikon Z6III C2.01 卡载运行时。面向 [M6GA-Loader ABI 3](https://github.com/Make-Z63-Great-Again/M6GA-Loader)。仓库只构建卡上的 BOOT、C2.01 Port 和 ZMOD 插件。构建不需要原厂固件、密钥或另一个仓库。
 
 > [!IMPORTANT]
-> 本版支持 [M6GA-Loader](https://github.com/Make-Z63-Great-Again/M6GA-Loader)（原 Z63-Ultra-Loader）v0.1.0 和 v0.1.1。已安装 v0.1.0 的用户可以直接更新卡上的文件。准备更新 Loader 的用户请先更新 Runtime，旧版 BOOT 会拒绝新版 Loader。
+> 本版支持 [M6GA-Loader](https://github.com/Make-Z63-Great-Again/M6GA-Loader)（原 Z63-Ultra-Loader）v0.1.0、v0.1.1 和 v0.1.2。已安装 v0.1.0 的用户可以直接更新卡上的文件。准备更新 Loader 的用户请先更新 Runtime，旧版 BOOT 会拒绝新版 Loader。
 >
 > 解压 Release 附件，将 `card_file/` 内的 `FENESTRA/` 和 `NikonRuntime/` 复制到 SD 或 CFB 卡根目录。切换到社区主线时，更换卡上的 BOOT、运行时及配套插件即可。
 >
 > 打开相机后，在 `我的菜单` 最下方有 `Z63RT` 选项，出现该选项说明加载成功。
 > 1. 快门声
-> 将 WAV 文件保存至 NikonRuntime/DATA/shutter_sound/ 下，然后在 `设定菜单 > 照相机声音 > 类型` 下选择自己存入的文件名即可。编译后默认提供一个“哈基米”音频。
+> 从 v0.1.3 起，Port 在插件启动时直接枚举启动卡的 `NikonRuntime/DATA/shutter_sound/`，按小写文件名排序，最多追加 13 个 WAV。建议使用英文字母、数字、下划线和连字符命名，文件名含扩展名最多 63 字节。推荐 48 kHz、16 位 PCM、单声道、时长不超过 2 秒，文件不超过 256 KiB。重新加载后在 `设定菜单 > 照相机声音 > 类型` 中选择。v0.1.2 发布包的旧 Port 仍依赖 diridx.txt。
 > 2. 网格解锁
 > 照片模式：在 `自定义设定菜单 > d 拍摄/显示 > d17 网格类型` 下可以选择全部相机内置的网格，例如只给视频模式提供的 `2.35:1`，让你拍照也有电影感。
 > 视频模式：在 `自定义设定菜单 > g 视频 > g16 网格类型` 下全部解锁
