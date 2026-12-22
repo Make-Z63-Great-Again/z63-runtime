@@ -1,11 +1,87 @@
-/* Gamepad-mode menu switch. Input interception is wired in the C2.01 Port;
- * this module owns the persisted user choice and the Z63RT menu entry. */
+/* Gamepad-mode menu switch and C2.01 switch-state poller.
+ *
+ * The camera's live switch masks are the three words at 0xa0336bc10
+ * (stride 0x14): SW0 has the directional pad / AF-ON / shutter bits,
+ * SW1 has MENU/DELETE/OK/..., SW2 has the sub-selector / FN2/3/4 bits.
+ * C2.01 code constructs that address in the switch-state builder at
+ * 0x40d2ad70.  Interception (clearing the masks after consuming them)
+ * is intentionally left for the QEMU-verified hook in the Port. */
 #include "gamepad.h"
 
 #define TAG "gamepad"
 
 static const z63_api_t *services;
 static uint32_t enabled;
+static uint32_t last_sw[3];
+static int poll_registered;
+
+#define SW_STATE_BASE 0xa0336bc10ULL
+#define SW_STRIDE 0x14u
+#define SW_COUNT 3u
+#define SW1_DELETE 0x4000u
+#define POLL_MS 20u
+
+static void save_config(void);
+static z63_status_t register_menu(void);
+
+static uint32_t sw_read(unsigned bank)
+{
+    const volatile uint32_t *p = (const volatile uint32_t *)(uintptr_t)
+        (SW_STATE_BASE + (uintptr_t)bank * SW_STRIDE);
+    return *p;
+}
+
+static void sw_snapshot(void)
+{
+    for (unsigned i = 0; i < SW_COUNT; ++i) {
+        last_sw[i] = sw_read(i);
+    }
+}
+
+static void log_edges(const uint32_t edge[SW_COUNT])
+{
+    static const char digits[] = "0123456789abcdef";
+    char buf[64];
+    unsigned p = 0;
+    buf[p++] = 'e';
+    buf[p++] = 'd';
+    buf[p++] = 'g';
+    buf[p++] = 'e';
+    for (unsigned i = 0; i < SW_COUNT; ++i) {
+        buf[p++] = ' ';
+        buf[p++] = (char)('0' + i);
+        buf[p++] = '=';
+        for (int shift = 28; shift >= 0; shift -= 4) {
+            buf[p++] = digits[(edge[i] >> (unsigned)shift) & 0xfu];
+        }
+    }
+    buf[p] = '\0';
+    (void)services->log_write(2, TAG, buf);
+}
+
+static void switch_tick(void *ctx)
+{
+    (void)ctx;
+    if (!enabled) {
+        return;
+    }
+    uint32_t edge[SW_COUNT];
+    for (unsigned i = 0; i < SW_COUNT; ++i) {
+        uint32_t current = sw_read(i);
+        edge[i] = current & ~last_sw[i];
+        last_sw[i] = current;
+    }
+    if ((edge[1] & SW1_DELETE) != 0u) {
+        enabled = 0;
+        save_config();
+        (void)register_menu();
+        (void)services->log_write(2, TAG, "Gamepad mode disabled by Delete");
+        return;
+    }
+    if ((edge[0] | edge[1] | edge[2]) != 0u) {
+        log_edges(edge);
+    }
+}
 
 static void load_config(void)
 {
@@ -49,6 +125,7 @@ static void on_change(uint32_t value, void *ctx)
         return;
     }
     enabled = value;
+    sw_snapshot();
     save_config();
     (void)register_menu();
     (void)services->log_write(2, TAG, enabled ? "Gamepad mode enabled" :
@@ -66,22 +143,45 @@ static z63_status_t register_menu(void)
 
 int z63_gamepad_entry(const z63_api_t *api, const z63_mod_ctx_t *ctx)
 {
-    (void)ctx;
+    if (ctx != NULL && (ctx->flags & Z63_MOD_FLAG_UNLOAD) != 0u) {
+        if (poll_registered && services != NULL) {
+            (void)services->task_poll_register(NULL, (void *)&enabled, 0u);
+        }
+        poll_registered = 0;
+        return Z63_OK;
+    }
     if (api == NULL || api->abi_version < ZMOD_ABI_VERSION_1 ||
         api->struct_size < offsetof(z63_api_t, menu_register_item) +
                             sizeof(api->menu_register_item)) {
         return Z63_ERR_UNSUPPORTED;
     }
+    if (api->struct_size < offsetof(z63_api_t, task_poll_register) +
+                               sizeof(api->task_poll_register)) {
+        return Z63_ERR_UNSUPPORTED;
+    }
     if ((api->caps & Z63_GAMEPAD_REQUIRED_CAPS) != Z63_GAMEPAD_REQUIRED_CAPS ||
         api->log_write == NULL || api->file_open == NULL || api->file_read == NULL ||
         api->file_write == NULL || api->file_close == NULL ||
-        api->menu_register_item == NULL) {
+        api->menu_register_item == NULL || api->task_poll_register == NULL) {
         return Z63_ERR_DENIED;
     }
     services = api;
     enabled = 0;
     load_config();
-    return register_menu();
+    sw_snapshot();
+    z63_status_t status = register_menu();
+    if (status != Z63_OK) {
+        return status;
+    }
+    if (!poll_registered) {
+        status = api->task_poll_register(switch_tick, (void *)&enabled, POLL_MS);
+        if (status != Z63_OK) {
+            (void)services->log_write(3, TAG, "Could not register switch poll");
+            return status;
+        }
+        poll_registered = 1;
+    }
+    return Z63_OK;
 }
 
 #if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
