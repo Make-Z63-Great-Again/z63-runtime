@@ -61,7 +61,7 @@ NikonRuntime/modules/qr_scan.zmod
 ```
 
 1. Loader 选择启动盘，并按 ABI 3 调用 [boot/entry.c](boot/entry.c)。BOOT 是 FNB3/FPI1 格式，直接包含 [Runtime](runtime/entry.c)。无需另配 RUNTIME.BIN、MENU25.ON 或旧版 EG 引导器。
-2. BOOT 按 Loader ABI 3 和 C2.01 的交接约定检查参数、目标标识、启动分支、原厂服务入口、Loader 预留区的只读可执行映射及运行时内存布局。Loader 的代码长度和 SHA-256 不参与判断。此检查不验证 Loader 二进制的来源或完整性。关机取消信号和挂载状态只在入口调用期间读取。
+2. C2.01 支持两组原厂 EG 身份，分别为正文 P_236BBD 和含末尾 CRC16 的完整组件 P_D78E4D。BOOT 校验标签和对应的 32 字节 SHA-256，拒绝交叉组合。两种启动方式共用同一个 NikonRuntime 目录。BOOT 按 Loader ABI 3 和 C2.01 的交接约定检查参数、目标标识、启动分支、原厂服务入口、Loader 预留区的只读可执行映射及运行时内存布局。Loader 的代码长度和 SHA-256 不参与判断。此检查不验证 Loader 二进制的来源或完整性。关机取消信号和挂载状态只在入口调用期间读取。
 3. 从同一盘加载 ports/Z6III-C201.PORT。Port 提供菜单、取景、文件、任务等平台服务，并在初始化阶段尝试加载 DATA/FONT/CN_EXT.HIF。Runtime 根据 autoload.txt 依次校验模块身份和能力。启动清单只包含五个正式插件，卡上不应残留旧的实验模块。切换组合时应同步整个 modules 目录，清理不再使用的旧副本。
 4. [modules.def](configs/modules.def) 定义逻辑插件名和物理短文件名，避免不同文件系统分配不同别名。文件内容仍为 [ZMOD v1](plugins/ZMOD_FORMAT.md)。部分插件沿用旧运行时的数据、字体和声音资源。旧版 USB 调试的文件推送路径仍按原目录处理，不能用它直接替换新目录下的 Port 和插件。
 5. 创建 `NikonRuntime/DISABLE` 可以阻止 Port 和插件启动。`TRACE.ON` 开启启动记录，输出到 `NikonRuntime/BOOT.LOG`。最新一行在表头之后，数值用十六进制表示。drive 为 41 或 42，分别表示 A 或 B。rc、failed 为零且 loaded 符合预期才表示加载成功。启动日志不记录关机是否完成。

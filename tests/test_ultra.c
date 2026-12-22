@@ -13,7 +13,7 @@ static uint32_t mounted(void *unused) { (void)unused; return 1; }
 int main(void)
 {
     const ultra_io_t io = {NULL, mounted};
-    const uint8_t app[32] = {0};
+    uint8_t app[32] = {0};
     ultra_boot_t boot = {
         .abi = 1, .bytes = 144, .loader_abi = 3, .io = &io, .application = app,
         .target = "P_236BBD", .control_address = 0x401ff000, .arena_address = 0x401a0000,
@@ -26,6 +26,16 @@ int main(void)
         board.drive = drive;
         boot.boot_drive = drive;
         assert(ultra_valid(&boot));
+        assert(!ultra_identity_valid(NULL));
+        boot.target = "P_236BBD";
+        memcpy(app, ultra_body, sizeof(app));
+        assert(ultra_identity_valid(&boot));
+        boot.target = "P_D78E4D";
+        assert(!ultra_identity_valid(&boot));
+        memcpy(app, ultra_full, sizeof(app));
+        assert(ultra_identity_valid(&boot));
+        app[31] ^= 1;
+        assert(!ultra_identity_valid(&boot));
         assert(route_path(&board, TARGET_PORT_PATH, path, sizeof(path)));
         assert(path[0] == drive && !strcmp(path + 1, ":\\NikonRuntime\\ports\\Z6III-C201.PORT"));
 #define MODULE(id, alias) \

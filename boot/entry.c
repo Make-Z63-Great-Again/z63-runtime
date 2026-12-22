@@ -470,7 +470,7 @@ static int stock_pages(void)
 /* The loader supplies the worker. Never save the borrowed boot pointer. */
 void entry(const ultra_boot_t *boot)
 {
-    if (!ultra_valid(boot) || !equal(boot->target, "P_236BBD") ||
+    if (!ultra_valid(boot) || !ultra_identity_valid(boot) ||
         !mounted(boot) || !stock_pages()) return;
     for (unsigned i = 0; i < 20; ++i) {
         if (((int32_t (*)(uint32_t))0x4018ddc8ULL)(100) || !mounted(boot)) return;
