@@ -102,11 +102,11 @@ static void gamepad_switch_hook(uint32_t event)
     for (unsigned i = 0; i < SW_STATE_WORDS; ++i) {
         saved[i] = state[i];
     }
-    volatile uint64_t *notify = (volatile uint64_t *)(uintptr_t)0xa0336bd90ULL;
-    uint64_t saved_notify = *notify;
-    *notify = 0;
+    volatile uint64_t *notify_op = (volatile uint64_t *)(uintptr_t)0xa0282fc08ULL;
+    uint64_t saved_notify_op = *notify_op;
+    *notify_op = 0x40d2b5acULL;  /* a bare ret gadget */
     ((switch_handler_fn)(uintptr_t)SW_STOCK_HANDLER)(event);
-    *notify = saved_notify;
+    *notify_op = saved_notify_op;
     for (unsigned i = 0; i < SW_STATE_WORDS; ++i) {
         state[i] = saved[i];
     }
