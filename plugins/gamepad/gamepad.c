@@ -280,8 +280,7 @@ int z63_gamepad_entry(const z63_api_t *api, const z63_mod_ctx_t *ctx)
     if ((api->caps & Z63_GAMEPAD_REQUIRED_CAPS) != Z63_GAMEPAD_REQUIRED_CAPS ||
         api->log_write == NULL || api->file_open == NULL || api->file_read == NULL ||
         api->file_write == NULL || api->file_close == NULL ||
-        api->menu_register_item == NULL || api->task_poll_register == NULL ||
-        api->ble == NULL || api->ble_session == NULL) {
+        api->menu_register_item == NULL || api->task_poll_register == NULL) {
         return Z63_ERR_DENIED;
     }
     services = api;

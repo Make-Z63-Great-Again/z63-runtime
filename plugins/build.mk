@@ -34,7 +34,7 @@ $(CARD_DIR)/modules/shutter_sound.zmod: MOD_FLAGS := --kind ext --caps 0x55
 $(CARD_DIR)/modules/grid_unlock.zmod: MOD_FLAGS := --kind ext --caps 0x55
 $(CARD_DIR)/modules/lang_switch.zmod: MOD_FLAGS := --kind ext --caps 0x50
 $(CARD_DIR)/modules/qr_scan.zmod: MOD_FLAGS := --kind ext --caps 0x72
-$(CARD_DIR)/modules/gamepad.zmod: MOD_FLAGS := --kind ext --caps 0x215
+$(CARD_DIR)/modules/gamepad.zmod: MOD_FLAGS := --kind ext --caps 0x15
 $(CARD_DIR)/modules/%.zmod: $(BUILD)/%.elf $(TARGET_PROFILE) $(CARD_TOOLS)
 	@mkdir -p $(@D)
 	python3 plugins/tools/elf_to_zmod.py $< -o $@ --target-fw-sha256 "$(PROFILE_EG_SHA)" $(MOD_FLAGS) >/dev/null
