@@ -19,7 +19,7 @@ static int poll_registered;
 #define SW_STRIDE 0x14u
 #define SW_COUNT 3u
 #define SW1_DELETE 0x4000u
-#define POLL_MS 100u
+#define POLL_MS 5u
 
 /* The switch service calls its handler through the callback slot at
  * 0xa0336bbf8 (the service object is 0xa0336bbb0, handler at +0x48).
@@ -84,7 +84,6 @@ static void sw_snapshot(void)
 
 typedef void (*switch_handler_fn)(uint32_t);
 
-static void log_edges(const uint32_t edge[SW_COUNT]);
 static void gamepad_switch_hook(uint32_t event);
 
 static void install_fast_poll(void)
@@ -223,33 +222,10 @@ static void gamepad_switch_hook(uint32_t event)
         for (unsigned i = 0; i < SW_COUNT; ++i) {
             ble_masks[i] = current[i];
         }
-        ble_pending = 1;
-        /* Best effort right from the switch callback; leave pending=1 on
-         * failure so switch_tick retries. */
-        if (!ble_send_masks()) log_edges(changed);
+        ble_pending = 1;  /* switch_tick (host task) sends this within 5ms */
     }
 }
 
-static void log_edges(const uint32_t edge[SW_COUNT])
-{
-    static const char digits[] = "0123456789abcdef";
-    char buf[64];
-    unsigned p = 0;
-    buf[p++] = 'e';
-    buf[p++] = 'd';
-    buf[p++] = 'g';
-    buf[p++] = 'e';
-    for (unsigned i = 0; i < SW_COUNT; ++i) {
-        buf[p++] = ' ';
-        buf[p++] = (char)('0' + i);
-        buf[p++] = '=';
-        for (int shift = 28; shift >= 0; shift -= 4) {
-            buf[p++] = digits[(edge[i] >> (unsigned)shift) & 0xfu];
-        }
-    }
-    buf[p] = '\0';
-    (void)services->log_write(2, TAG, buf);
-}
 
 static void switch_tick(void *ctx)
 {
@@ -311,7 +287,6 @@ static void on_change(uint32_t value, void *ctx)
         }
         ble_pending = 1;
         install_switch_hook();
-        (void)ble_send_masks();
     } else {
         restore_switch_hook();
         stop_ble_adv();

@@ -71,7 +71,7 @@ static z63_status_t host_poll_register(void (*callback)(void *),void *ctx,uint32
   return Z63_OK;
  }
  unsigned i=STATE->executions;
- if(i>=MODULE_CAPACITY||!STATE->initializing_text||ms<100||ms>60000)return Z63_ERR_INVALID;
+ if(i>=MODULE_CAPACITY||!STATE->initializing_text||ms<5||ms>60000)return Z63_ERR_INVALID;
  uintptr_t pc=(uintptr_t)callback;
  if(pc<STATE->initializing_text||pc-STATE->initializing_text>=STATE->initializing_size)return Z63_ERR_DENIED;
  STATE->periodic[i]=(host_periodic_t){callback,ctx,0,ms,0};return Z63_OK;
