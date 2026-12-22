@@ -459,7 +459,7 @@ static void ble_hci_poll(uint64_t now)
         uint16_t slots = b->adv_interval_slots;
         uint8_t slo = (uint8_t)(slots & 0xffu);
         uint8_t shi = (uint8_t)(slots >> 8);
-        uint8_t p[15] = {slo, shi, slo, shi, 0x03, 0, 0, 0, 0, 0, 0, 0, 0, 0x07, 0x00};
+        uint8_t p[15] = {slo, shi, slo, shi, b->adv_type, 0, 0, 0, 0, 0, 0, 0, 0, 0x07, 0x00};
         if (ble_hci_submit(0x2006u, p, sizeof(p))) {
             b->adv_stage = 1;
             b->hci_next_ms = now + 40u;
@@ -510,7 +510,7 @@ static z63_status_t ble_adv_stop(void *token)
 static z63_status_t ble_adv_set(void *token, const z63_ble_adv_req_t *req)
 {
     if (!ble_session(token) || !req || req->struct_size != sizeof(*req) ||
-        req->flags != 0u || req->reserved != 0u ||
+        (req->flags & ~Z63_BLE_ADV_F_CONNECTABLE) != 0u || req->reserved != 0u ||
         req->payload_len == 0u || req->payload_len > sizeof(req->payload) ||
         req->interval_us < 20000u)
         return Z63_ERR_INVALID;
@@ -526,12 +526,18 @@ static z63_status_t ble_adv_set(void *token, const z63_ble_adv_req_t *req)
     memcpy(b->adv_ad + 4, req->payload, req->payload_len);
     b->adv_ad_len = (uint8_t)(req->payload_len + 4u);
 
+    uint8_t type = (req->flags & Z63_BLE_ADV_F_CONNECTABLE) ? 0x00u : 0x03u;
     uint32_t slots = req->interval_us / 625u;
-    if (slots < 0x20u) slots = 0x20u;
+    /* Spec minimum: 20ms for ADV_IND, 100ms for NONCONN; an out-of-range
+     * value is rejected by the controller, which keeps its 1.28s default. */
+    uint32_t min_slots = type == 0x00u ? 0x20u : 0xa0u;
+    if (slots < min_slots) slots = min_slots;
     if (slots > 0x4000u) slots = 0x4000u;
 
-    if (!b->adv_wanted || b->adv_stage < 3u || b->adv_interval_slots != (uint16_t)slots) {
+    if (!b->adv_wanted || b->adv_stage < 3u || b->adv_interval_slots != (uint16_t)slots ||
+        b->adv_type != type) {
         b->adv_interval_slots = (uint16_t)slots;
+        b->adv_type = type;
         b->adv_wanted = 1;
         b->adv_dirty = 1;
     } else {

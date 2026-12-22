@@ -279,6 +279,9 @@ typedef struct z63_fb_info {
 /* BLE v1: serialized host task context only. Observe existing stock reports;
  * never starts radio scanning. All buffers are copied before return. */
 typedef uint32_t z63_ble_handle_t;
+/* adv flags: default is ADV_NONCONN_IND (controller min interval 100ms).
+ * CONNECTABLE uses ADV_IND, which allows intervals down to 20ms. */
+#define Z63_BLE_ADV_F_CONNECTABLE 0x1u
 typedef struct z63_ble_adv_req {
     uint32_t struct_size, flags, interval_us;
     uint16_t company_id;

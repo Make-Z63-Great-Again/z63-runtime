@@ -37,4 +37,5 @@ typedef struct {
     uint8_t adv_stage;         /* 0=idle, 1=params_sent, 2=data_sent, 3=active */
     uint8_t adv_ad_len;
     uint8_t adv_ad[31];
+    uint8_t adv_type;          /* HCI adv type: 0x00 ADV_IND, 0x03 ADV_NONCONN_IND */
 } c201_ble_state_t;
