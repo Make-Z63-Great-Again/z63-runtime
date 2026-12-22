@@ -19,7 +19,7 @@ static int poll_registered;
 #define SW_STRIDE 0x14u
 #define SW_COUNT 3u
 #define SW1_DELETE 0x4000u
-#define POLL_MS 20u
+#define POLL_MS 100u
 
 static void save_config(void);
 static z63_status_t register_menu(void);
