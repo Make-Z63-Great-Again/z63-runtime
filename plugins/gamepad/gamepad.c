@@ -44,15 +44,20 @@ static int poll_registered;
 #define SHUTTER_STOCK_CB 0x40fc7d7cULL
 static void shutter_gpio_hook(uint32_t intid, uint32_t level);
 
-/* Manufacturer advertisement (company 0xffff), 18 B:
- * "Z6P" ver=1, seq:u16, sw0:u32, sw1:u32, sw2:u32 (little endian).
- * sw0 has SW0_DOWN etc and RELEASE_HALF 0x80000000 / RELEASE_ON 0x40000000. */
+/* Manufacturer advertisement (company 0xffff), 24 B (ver=2):
+ * "Z6P" ver=2, seq:u16, sw0:u32, sw1:u32, sw2:u32, gx:s16, gy:s16, gz:s16 (LE).
+ * sw0 has SW0_DOWN etc and RELEASE_HALF 0x80000000 / RELEASE_ON 0x40000000.
+ * gx/gy/gz come from the C2.01 OSCOM msg-10 e-VR gyro buffer (0xa0298c638). */
 #define GAMEPAD_ADV_INTERVAL_US 20000u  /* ADV_IND (connectable) allows 20ms; NONCONN min is 100ms */
-#define GAMEPAD_ADV_PAYLOAD_LEN 18u
+#define GAMEPAD_ADV_PAYLOAD_LEN 24u
+#define GYRO_MSG10_BASE 0xa0298c638ULL
+static const uint16_t k_gyro_offsets[3] = {0x0cu, 0x1cu, 0x24u};
 static uint32_t ble_masks[3];
+static int16_t ble_gyro[3];
 static uint16_t ble_seq;
 static uint8_t ble_pending = 1;
 static uint8_t ble_active;
+static uint8_t gyro_tick;
 
 /* The stock task polling loop (0x40327680) sleeps 50 ms per iteration:
  *   mov w19, #0x32 ; ... ; bl sleep(w0=w19) ; b loop
@@ -160,6 +165,12 @@ static void stop_ble_adv(void)
     ble_active = 0;
 }
 
+static int16_t gyro_read_s16(uintptr_t off)
+{
+    const volatile int16_t *p = (const volatile int16_t *)(uintptr_t)(GYRO_MSG10_BASE + off);
+    return *p;
+}
+
 static int ble_send_masks(void)
 {
     if (services->ble == NULL || services->ble_session == NULL) return 0;
@@ -170,7 +181,7 @@ static int ble_send_masks(void)
     req.company_id = 0xffff;
     req.payload_len = GAMEPAD_ADV_PAYLOAD_LEN;
     req.payload[0] = 'Z'; req.payload[1] = '6'; req.payload[2] = 'P';
-    req.payload[3] = 1;
+    req.payload[3] = 2;
     req.payload[4] = (uint8_t)(ble_seq & 0xff);
     req.payload[5] = (uint8_t)(ble_seq >> 8);
     for (unsigned i = 0; i < SW_COUNT; ++i) {
@@ -179,6 +190,11 @@ static int ble_send_masks(void)
         req.payload[7 + i * 4] = (uint8_t)(v >> 8);
         req.payload[8 + i * 4] = (uint8_t)(v >> 16);
         req.payload[9 + i * 4] = (uint8_t)(v >> 24);
+    }
+    for (unsigned i = 0; i < 3u; ++i) {
+        uint16_t g = (uint16_t)ble_gyro[i];
+        req.payload[18 + i * 2] = (uint8_t)(g & 0xffu);
+        req.payload[19 + i * 2] = (uint8_t)(g >> 8);
     }
     if (services->ble->adv_set(services->ble_session, &req) != Z63_OK) return 0;
     ble_active = 1;
@@ -235,6 +251,39 @@ static void switch_tick(void *ctx)
         return;
     }
     install_switch_hook();  /* the service can re-register its handler */
+    /* Fallback poll catches switches (e.g. Fn1/Fn2) that update SW_RAW_BASE
+     * without invoking the switch callback with event bit 0 set. */
+    uint32_t diff = 0u;
+    uint32_t cur[SW_COUNT];
+    for (unsigned i = 0; i < SW_COUNT; ++i) {
+        cur[i] = sw_raw_read(i);
+        diff |= cur[i] ^ ble_masks[i];
+    }
+    if (diff != 0u) {
+        for (unsigned i = 0; i < SW_COUNT; ++i) {
+            ble_masks[i] = cur[i];
+            last_sw[i] = cur[i];
+        }
+        ble_pending = 1;
+    }
+    /* Sample OSCOM msg-10 gyro/IBIS block every 5 ticks (~25ms). */
+    if (++gyro_tick >= 5u) {
+        gyro_tick = 0u;
+        int16_t g[3];
+        int changed = 0;
+        for (unsigned i = 0; i < 3u; ++i) {
+            g[i] = gyro_read_s16(k_gyro_offsets[i]);
+            int32_t d = (int32_t)g[i] - (int32_t)ble_gyro[i];
+            if (d < 0) d = -d;
+            if (d > 2) changed = 1;
+        }
+        if (changed) {
+            for (unsigned i = 0; i < 3u; ++i) {
+                ble_gyro[i] = g[i];
+            }
+            ble_pending = 1;
+        }
+    }
     if (ble_pending || !ble_active) (void)ble_send_masks();
 }
 
