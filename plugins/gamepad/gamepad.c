@@ -21,20 +21,94 @@ static int poll_registered;
 #define SW1_DELETE 0x4000u
 #define POLL_MS 100u
 
+/* The switch service calls its handler through the callback slot at
+ * 0xa0336bbf8 (the service object is 0xa0336bbb0, handler at +0x48).
+ * The stock handler is 0x40d2ad70. While gamepad mode is on, put our
+ * function in that slot: it consumes the switch event and never runs the
+ * stock UI handling.  The raw per-bank masks live at 0xa0336be8c. */
+#define SW_CALLBACK_SLOT 0xa0336bbf8ULL
+#define SW_STOCK_HANDLER 0x40d2ad70ULL
+#define SW_SOURCE_BASE 0xa0336be8cULL
+#define SW_SOURCE_STRIDE 4u
+#define SW_KEY_EVENT_BIT 1u
+
 static void save_config(void);
 static z63_status_t register_menu(void);
 
-static uint32_t sw_read(unsigned bank)
+static uint32_t sw_source_read(unsigned bank)
 {
     const volatile uint32_t *p = (const volatile uint32_t *)(uintptr_t)
-        (SW_STATE_BASE + (uintptr_t)bank * SW_STRIDE);
+        (SW_SOURCE_BASE + (uintptr_t)bank * SW_SOURCE_STRIDE);
     return *p;
 }
 
 static void sw_snapshot(void)
 {
     for (unsigned i = 0; i < SW_COUNT; ++i) {
-        last_sw[i] = sw_read(i);
+        last_sw[i] = sw_source_read(i);
+    }
+}
+
+typedef void (*switch_handler_fn)(uint32_t);
+
+static void log_edges(const uint32_t edge[SW_COUNT]);
+static void gamepad_switch_hook(uint32_t event);
+
+static void install_switch_hook(void)
+{
+    volatile uint64_t *slot = (volatile uint64_t *)(uintptr_t)SW_CALLBACK_SLOT;
+    uint64_t want = (uint64_t)(uintptr_t)&gamepad_switch_hook;
+    if (*slot != want) {
+        *slot = want;
+    }
+}
+
+static void restore_switch_hook(void)
+{
+    volatile uint64_t *slot = (volatile uint64_t *)(uintptr_t)SW_CALLBACK_SLOT;
+    if (*slot == (uint64_t)(uintptr_t)&gamepad_switch_hook) {
+        *slot = SW_STOCK_HANDLER;
+    }
+}
+
+static void gamepad_switch_hook(uint32_t event)
+{
+    if (!enabled || (event & SW_KEY_EVENT_BIT) == 0u) {
+        ((switch_handler_fn)(uintptr_t)SW_STOCK_HANDLER)(event);
+        return;
+    }
+    uint32_t edge[SW_COUNT];
+    for (unsigned i = 0; i < SW_COUNT; ++i) {
+        uint32_t current = sw_source_read(i);
+        edge[i] = current & ~last_sw[i];
+        last_sw[i] = current;
+    }
+    if ((edge[1] & SW1_DELETE) != 0u) {
+        enabled = 0;
+        save_config();
+        restore_switch_hook();
+        (void)register_menu();
+        (void)services->log_write(2, TAG, "Gamepad mode disabled by Delete");
+        return;
+    }
+    if ((edge[0] | edge[1] | edge[2]) != 0u) {
+        log_edges(edge);
+    }
+    /* Let the stock handler advance the key-scan pipeline, but restore the
+     * derived UI state afterwards so the key is not visible to the camera. */
+    enum { SW_STATE_WORDS = (SW_SOURCE_BASE - SW_STATE_BASE) / 4u };
+    uint32_t saved[SW_STATE_WORDS];
+    volatile uint32_t *state = (volatile uint32_t *)(uintptr_t)SW_STATE_BASE;
+    for (unsigned i = 0; i < SW_STATE_WORDS; ++i) {
+        saved[i] = state[i];
+    }
+    volatile uint64_t *notify = (volatile uint64_t *)(uintptr_t)0xa0336bd90ULL;
+    uint64_t saved_notify = *notify;
+    *notify = 0;
+    ((switch_handler_fn)(uintptr_t)SW_STOCK_HANDLER)(event);
+    *notify = saved_notify;
+    for (unsigned i = 0; i < SW_STATE_WORDS; ++i) {
+        state[i] = saved[i];
     }
 }
 
@@ -62,24 +136,8 @@ static void log_edges(const uint32_t edge[SW_COUNT])
 static void switch_tick(void *ctx)
 {
     (void)ctx;
-    if (!enabled) {
-        return;
-    }
-    uint32_t edge[SW_COUNT];
-    for (unsigned i = 0; i < SW_COUNT; ++i) {
-        uint32_t current = sw_read(i);
-        edge[i] = current & ~last_sw[i];
-        last_sw[i] = current;
-    }
-    if ((edge[1] & SW1_DELETE) != 0u) {
-        enabled = 0;
-        save_config();
-        (void)register_menu();
-        (void)services->log_write(2, TAG, "Gamepad mode disabled by Delete");
-        return;
-    }
-    if ((edge[0] | edge[1] | edge[2]) != 0u) {
-        log_edges(edge);
+    if (enabled) {
+        install_switch_hook();  /* the service can re-register its handler */
     }
 }
 
@@ -127,6 +185,11 @@ static void on_change(uint32_t value, void *ctx)
     enabled = value;
     sw_snapshot();
     save_config();
+    if (enabled) {
+        install_switch_hook();
+    } else {
+        restore_switch_hook();
+    }
     (void)register_menu();
     (void)services->log_write(2, TAG, enabled ? "Gamepad mode enabled" :
                                              "Gamepad mode disabled");
@@ -144,6 +207,7 @@ static z63_status_t register_menu(void)
 int z63_gamepad_entry(const z63_api_t *api, const z63_mod_ctx_t *ctx)
 {
     if (ctx != NULL && (ctx->flags & Z63_MOD_FLAG_UNLOAD) != 0u) {
+        restore_switch_hook();
         if (poll_registered && services != NULL) {
             (void)services->task_poll_register(NULL, (void *)&enabled, 0u);
         }
