@@ -33,6 +33,17 @@ static int poll_registered;
 #define SW_SOURCE_STRIDE 4u
 #define SW_KEY_EVENT_BIT 1u
 
+/* Shutter contacts reach EXPEED separately from the MCU switch report:
+ * GPIO line objects 0xa0280c208/0xa0280c230 (INTID 59/60, pins 4/5) hold
+ * callback 0x40fc7d7c at +0x10.  The MCU report still carries the
+ * RELEASE_HALF/RELEASE_ON bits in SW0 for our BLE payload, but the stock
+ * callback performs the shutter/photo-mode action.  Swap the two callback
+ * pointers while gamepad mode is enabled and swallow the call. */
+#define SHUTTER_CB_SLOT_59 0xa0280c220ULL
+#define SHUTTER_CB_SLOT_60 0xa0280c248ULL
+#define SHUTTER_STOCK_CB 0x40fc7d7cULL
+static void shutter_gpio_hook(uint32_t intid, uint32_t level);
+
 /* Manufacturer advertisement (company 0xffff), 18 B:
  * "Z6P" ver=1, seq:u16, sw0:u32, sw1:u32, sw2:u32 (little endian).
  * sw0 has SW0_DOWN etc and RELEASE_HALF 0x80000000 / RELEASE_ON 0x40000000. */
@@ -72,6 +83,11 @@ static void install_switch_hook(void)
     if (*slot != want) {
         *slot = want;
     }
+    volatile uint64_t *cb59 = (volatile uint64_t *)(uintptr_t)SHUTTER_CB_SLOT_59;
+    volatile uint64_t *cb60 = (volatile uint64_t *)(uintptr_t)SHUTTER_CB_SLOT_60;
+    uint64_t hook = (uint64_t)(uintptr_t)&shutter_gpio_hook;
+    if (*cb59 == SHUTTER_STOCK_CB) *cb59 = hook;
+    if (*cb60 == SHUTTER_STOCK_CB) *cb60 = hook;
 }
 
 static void restore_switch_hook(void)
@@ -80,6 +96,18 @@ static void restore_switch_hook(void)
     if (*slot == (uint64_t)(uintptr_t)&gamepad_switch_hook) {
         *slot = SW_STOCK_HANDLER;
     }
+    volatile uint64_t *cb59 = (volatile uint64_t *)(uintptr_t)SHUTTER_CB_SLOT_59;
+    volatile uint64_t *cb60 = (volatile uint64_t *)(uintptr_t)SHUTTER_CB_SLOT_60;
+    if (*cb59 == (uint64_t)(uintptr_t)&shutter_gpio_hook) *cb59 = SHUTTER_STOCK_CB;
+    if (*cb60 == (uint64_t)(uintptr_t)&shutter_gpio_hook) *cb60 = SHUTTER_STOCK_CB;
+}
+
+static void shutter_gpio_hook(uint32_t intid, uint32_t level)
+{
+    if (enabled && (intid == 59u || intid == 60u)) {
+        return;
+    }
+    ((void (*)(uint32_t, uint32_t))(uintptr_t)SHUTTER_STOCK_CB)(intid, level);
 }
 
 static void stop_ble_adv(void)
