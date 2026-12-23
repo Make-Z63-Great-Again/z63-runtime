@@ -88,6 +88,16 @@ static void unpublish_my_menu(void)
     if (my_ram(r->stock_callbacks))
         __atomic_store_n((uintptr_t **)(m + 0x28), r->stock_callbacks, __ATOMIC_RELEASE);
 }
+/* Relink the copy that unpublish_my_menu() detached. Its storage is never freed. */
+static void relink_my_menu(resident_t *r)
+{
+    uint8_t *m = MY_MENU;
+    if (!r || *(uint32_t *)m != 0x03f70002 || *(void **)(m + 0x50) != MY_DESC ||
+        *(void **)(m + 0x28) != r->stock_callbacks)
+        return;
+    __atomic_store_n((uintptr_t **)(m + 0x28), r->callbacks, __ATOMIC_RELEASE);
+    __atomic_store_n((uint8_t **)(m + 0x50), r->descriptor, __ATOMIC_RELEASE);
+}
 static int publish_my_menu(void)
 {
     uint8_t *m = MY_MENU, *desc = MY_DESC;

@@ -74,6 +74,8 @@ static void native_grid_activate(void *event){
 static void native_grid_populate(void *menu){
  unsigned mode=*(uint16_t *)((uint8_t *)menu+2)==native_grid_binding[1].menu;
  grid_adapter_t *g=STATE->grid;
+ /* The menu keeps this callback while the hooks are withdrawn. */
+ if(!g){((void (*)(void *))native_grid_binding[mode].populate)(menu);return;}
  ((void (*)(void *))g->stock_populate[mode])(menu);
  for(unsigned i=0;i<g->registration.count;i++){
   /* The last stock Video row owns a dynamic string and its destructor. */

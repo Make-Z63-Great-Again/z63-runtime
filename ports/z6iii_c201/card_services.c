@@ -5,6 +5,7 @@
 #include "z6iii_c201_port.h"
 #include "card_services.h"
 #include "z63_mem.h"
+#include "resume.h"
 #define DELTA 0x9d5a00000ULL
 #define Z63_PTP_VALIDATE 0x40830250ULL
 #define Z63_PTP_EXECUTE 0x4083025CULL
@@ -107,6 +108,9 @@ typedef struct {
  z63_writer_service_t writer_ops;
  uint32_t my_menu_pending;
  uint64_t menu_next_ms,ble_start_ms;
+ /* Withdrawn at power-down, put back if the body keeps running. */
+ resume_words_t saved_words;grid_adapter_t *saved_grid;void *saved_resident;
+ uint64_t saved_trace;uint32_t saved_trace_config,resume_task;
 } services_t;
 #define STATE ((services_t *)0xa16590000ULL)
 #define FRAME (&STATE->frame)
@@ -460,8 +464,10 @@ static void og_trace_install(void){
  og_trace_patch(0x4105e280ULL,0x79001275u,0x14000000u,og_observe_frontend);
  __asm__ volatile("dsb ish\n ic ialluis\n dsb ish\n isb":::"memory");
 }
+static void resume_start(void);
 z63_status_t c201_services_publish(void)
 {
+    resume_start();
     writer_publish();
     og_trace_install();
     if (STATE->native_lists_installed && !publish_my_menu()) {
@@ -751,39 +757,42 @@ static int hooks(int install){
 
 #include "card_release.inc"
 
-static void restore_insn(uintptr_t addr,uint32_t stock,uint32_t branch_op){
+static void restore_insn(resume_words_t *saved,uintptr_t addr,uint32_t stock,uint32_t branch_op){
  uint32_t cur=*(const uint32_t *)addr;
  if(cur!=stock&&(cur&0xfc000000u)==branch_op){
+  resume_save(saved,addr,cur);
   *(uint32_t *)(addr+DELTA)=stock;
   z63_c201_cache_sync_exec((void *)(addr+DELTA),4);
  }
 }
-void c201_clear_stale_hooks(void){
+/* saved is NULL at prepare time, when STATE still holds an earlier session. */
+static void clear_hooks(resume_words_t *saved){
  if(STATE->magic==0x53565250)__atomic_store_n(&STATE->grid,NULL,__ATOMIC_RELEASE);
  unpublish_my_menu();
- restore_insn(0x403edb18ULL,0x7100181fu,0x14000000u);
- restore_insn(0x402b39c4ULL,0xf9400408u,0x14000000u);
- restore_insn(0x4123ccfcULL,0x97fec17eu,0x94000000u);
- restore_insn(0x40327698ULL,0x17fffffcu,0x14000000u);
- restore_insn(0x40ce5f54ULL,0xb9455e88u,0x14000000u);
- restore_insn(0x40cf15fcULL,0x97ffd199u,0x94000000u);
- restore_insn(0x40cf0878ULL,0x94000d5au,0x94000000u);
+ restore_insn(saved,0x403edb18ULL,0x7100181fu,0x14000000u);
+ restore_insn(saved,0x402b39c4ULL,0xf9400408u,0x14000000u);
+ restore_insn(saved,0x4123ccfcULL,0x97fec17eu,0x94000000u);
+ restore_insn(saved,0x40327698ULL,0x17fffffcu,0x14000000u);
+ restore_insn(saved,0x40ce5f54ULL,0xb9455e88u,0x14000000u);
+ restore_insn(saved,0x40cf15fcULL,0x97ffd199u,0x94000000u);
+ restore_insn(saved,0x40cf0878ULL,0x94000d5au,0x94000000u);
  __atomic_store_n((volatile uint64_t *)0xa165bf010ULL,0ULL,__ATOMIC_RELEASE);
  __atomic_store_n((volatile uint32_t *)0xa165bf020ULL,0u,__ATOMIC_RELEASE);
- restore_insn(0x4105d288ULL,0x52800202u,0x14000000u);
- restore_insn(0x4105e280ULL,0x79001275u,0x14000000u);
- restore_insn(0x4105ec2cULL,0x79000028u,0x14000000u);
- restore_insn(0x40d2224cULL,0x9b0a2508u,0x14000000u);
- restore_insn(0x402fd5acULL,0x97fffa2eu,0x94000000u);
- restore_insn(0x4105d140ULL,0x5281ad09u,0x14000000u);
- restore_insn(0x4105ebb4ULL,0x79000429u,0x14000000u);
- restore_insn(0x40d22258ULL,0xa9002a69u,0x14000000u);
- restore_insn(0x4109f718ULL,0x5281aa41u,0x14000000u);
- restore_insn(0x410a0434ULL,0x5281a954u,0x14000000u);
- restore_insn(0x40707028ULL,0x5281a948u,0x14000000u);
+ restore_insn(saved,0x4105d288ULL,0x52800202u,0x14000000u);
+ restore_insn(saved,0x4105e280ULL,0x79001275u,0x14000000u);
+ restore_insn(saved,0x4105ec2cULL,0x79000028u,0x14000000u);
+ restore_insn(saved,0x40d2224cULL,0x9b0a2508u,0x14000000u);
+ restore_insn(saved,0x402fd5acULL,0x97fffa2eu,0x94000000u);
+ restore_insn(saved,0x4105d140ULL,0x5281ad09u,0x14000000u);
+ restore_insn(saved,0x4105ebb4ULL,0x79000429u,0x14000000u);
+ restore_insn(saved,0x40d22258ULL,0xa9002a69u,0x14000000u);
+ restore_insn(saved,0x4109f718ULL,0x5281aa41u,0x14000000u);
+ restore_insn(saved,0x410a0434ULL,0x5281a954u,0x14000000u);
+ restore_insn(saved,0x40707028ULL,0x5281a948u,0x14000000u);
  native_grid_unhook();
  (void)hooks(-1);
 }
+void c201_clear_stale_hooks(void){clear_hooks(NULL);}
 static void c201_shutdown_unhook(void){
  if(__atomic_exchange_n(&STATE->shutdown_unhooked,1,__ATOMIC_ACQ_REL))return;
  STATE->overlay_liveview=0;
@@ -793,5 +802,68 @@ static void c201_shutdown_unhook(void){
  grid_adapter_t *g=__atomic_load_n(&STATE->grid,__ATOMIC_ACQUIRE);
  if(g)__atomic_store_n(&g->published,0,__ATOMIC_RELEASE);
  (void)ptp_register_handler(0,0,NULL,NULL);
- c201_clear_stale_hooks();
+ STATE->saved_grid=g;STATE->saved_resident=resident_state();
+ STATE->saved_trace=OG_TRACE_RING_SLOT;
+ STATE->saved_trace_config=*(volatile uint32_t *)0xa165bf020ULL;
+ STATE->saved_words.count=0;
+ clear_hooks(&STATE->saved_words);
+}
+
+#define ACTION_SITE 0x40327698ULL
+static int body_running(void){return resume_running(SYSCTRL_STATE,SYSCTRL_SHUTDOWN_PENDING,SYSCTRL_POWER_DOWN_DONE);}
+static void rearm_words(int action){
+ const resume_words_t *s=&STATE->saved_words;
+ for(uint32_t i=0;i<s->count;i++){
+  uintptr_t a=s->item[i].address;
+  if((a==ACTION_SITE)!=action)continue;
+  *(uint32_t *)(a+DELTA)=s->item[i].word;
+  z63_c201_cache_sync_exec((void *)(a+DELTA),4);
+ }
+ __asm__ volatile("dsb ish\n ic ialluis\n dsb ish\n isb":::"memory");
+}
+/* BLE and PTP stay closed: their peers saw the shutdown, and no bundled
+ * module uses them. */
+static void c201_resume(void){
+ rearm_words(0);
+ OG_TRACE_RING_SLOT=STATE->saved_trace;
+ *(volatile uint32_t *)0xa165bf020ULL=STATE->saved_trace_config;
+ grid_adapter_t *g=STATE->saved_grid;
+ if(g){
+  __atomic_store_n(&STATE->grid,g,__ATOMIC_RELEASE);
+  (void)native_grid_hooks(1);
+  __atomic_store_n(&g->published,1,__ATOMIC_RELEASE);
+ }
+ if(STATE->published)(void)hooks(1);
+ relink_my_menu(STATE->saved_resident);
+ /* The poll hook goes last. From then on it can withdraw everything again. */
+ __atomic_store_n(&STATE->shutdown_unhooked,0,__ATOMIC_RELEASE);
+ rearm_words(1);
+ /* A new power-down may already have stopped the polling task. */
+ if(!body_running())c201_shutdown_unhook();
+}
+/* The withdrawn poll hook cannot notice a cancelled power-down, so a task of
+ * our own does. It patches nothing in stock code and ends with the session. */
+static void resume_watch(void *unused){
+ (void)unused;
+ uint64_t since=0;
+ while(!((int32_t (*)(uint32_t))0x4018ddc8ULL)(100))
+  if(resume_due(__atomic_load_n(&STATE->shutdown_unhooked,__ATOMIC_ACQUIRE),body_running(),ble_uptime_ms(),&since)){
+   since=0;c201_resume();
+  }
+}
+typedef struct {
+ uint32_t attributes,reserved;uintptr_t context,entry;uint32_t priority,reserved2;
+ uint64_t stack_bytes;uintptr_t stack;uint32_t processor,affinity;
+} native_task_t;
+_Static_assert(sizeof(native_task_t)==56,"stock task ABI");
+enum {RESUME_STACK=16384};
+static void resume_start(void){
+ if(STATE->resume_task)return;
+ void *memory=ALLOC(RESUME_STACK+15,0);if(!memory)return;
+ const native_task_t task={.entry=(uintptr_t)resume_watch,.priority=20,.stack_bytes=RESUME_STACK,
+  .stack=((uintptr_t)memory+15)&~(uintptr_t)15,.processor=1,.affinity=UINT32_MAX};
+ int32_t id=((int32_t (*)(const native_task_t *))0x4018afb8ULL)(&task);
+ if(id<1){FREE(memory);return;}
+ STATE->resume_task=(uint32_t)id;
+ (void)((int32_t (*)(int32_t))0x4018b53cULL)(id);
 }

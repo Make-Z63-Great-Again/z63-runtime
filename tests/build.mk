@@ -47,7 +47,14 @@ $(BUILD)/test_qr_scan_host: tests/test_qr_scan_host.c $(QR_SOURCES) $(QR_HEADERS
 qr-test: $(BUILD)/test_qr_scan_host
 	$(BUILD)/test_qr_scan_host
 
-test: all c-test orch-test lang-test grid-test qr-test
+$(BUILD)/test_resume: tests/test_resume.c ports/z6iii_c201/resume.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS_CORE) -g $(SAN_FLAGS) $< -o $@
+.PHONY: resume-test
+resume-test: $(BUILD)/test_resume
+	$<
+
+test: all c-test orch-test lang-test grid-test qr-test resume-test
 	python3 -m unittest discover -s tests
 
 $(BUILD)/test_ultra: tests/test_ultra.c boot/ultra.h boot/routes.h configs/modules.def configs/target_profile.h include/z63rt_loader_abi.h
