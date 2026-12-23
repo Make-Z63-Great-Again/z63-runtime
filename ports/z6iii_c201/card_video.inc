@@ -354,10 +354,26 @@ static void native_install_frame_size(void)
  }
 
  memcpy(FRAME->callbacks, callbacks, sizeof(FRAME->callbacks));
+ FRAME->stock_callbacks = callbacks;
  FRAME->stock_populate = (void (*)(void *))callbacks[0];
  FRAME->callbacks[0] = (uintptr_t)frame_populate;
  *(void **)(menu + 0x28) = FRAME->callbacks;
  *(void **)(desc + 0x10) = FRAME->rows;
  *(void **)(desc + 0x18) = FRAME->events;
+}
+
+static void native_uninstall_frame_size(void)
+{
+ if (STATE->magic != 0x53565250 || !stock_ptr_ok(FRAME->stock_callbacks))
+  return;
+ uint8_t *menu = native_menu(0x118);
+ uint8_t *desc = menu ? *(uint8_t **)(menu + 0x50) : NULL;
+ if (menu && desc) {
+  *(const void **)(menu + 0x28) = FRAME->stock_callbacks;
+  *(const void **)(desc + 0x10) = (const void *)0x43cb628cULL;
+  *(const void **)(desc + 0x18) = (const void *)0x43cb7860ULL;
+  *(uint16_t *)(desc + 0x20) = FRAME_STOCK_ROWS;
+ }
+ FRAME->stock_callbacks = NULL;
 }
 

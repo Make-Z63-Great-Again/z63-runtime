@@ -6,6 +6,9 @@ struct native_enum_state {
  int16_t source[32];uint32_t values[32],widgets[32];
  uint16_t summaries[32][96];
  uintptr_t stock_populate,parent_callbacks[5],tone_populate,tone_callbacks[5];
+ const void *stock_menu_callbacks,*stock_rows,*stock_events,*stock_parent_callbacks;
+ const void *stock_movie_events,*stock_tone_events,*stock_tone_callbacks;
+ uint16_t stock_count;
  uint32_t installed,origin,pending,pending_row;
  native_event_t parent_actions[10][16],tone_actions[9][16];
  const native_event_t *parent_events[10],*tone_events[9];
@@ -168,6 +171,8 @@ static int enum_publish_shutter(native_enum_state_t *e){
  e->list.callbacks[0]=(uintptr_t)enum_populate;
  uint8_t *parent=native_menu(0x2ef);const uintptr_t *pc=*(const uintptr_t *const *)(parent+0x28);
  if(pc[4]!=0x405cff08)return 0;
+ e->stock_menu_callbacks=callbacks;e->stock_rows=rows;e->stock_events=events;
+ e->stock_count=*(uint16_t *)(desc+0x20);e->stock_parent_callbacks=pc;
  memcpy(e->parent_callbacks,pc,sizeof(e->parent_callbacks));e->parent_callbacks[4]=(uintptr_t)enum_shutter_summary;
  *(void **)(menu+0x28)=e->list.callbacks;*(void **)(desc+0x10)=e->list.rows;
  *(void **)(desc+0x18)=e->list.events;*(uint16_t *)(desc+0x20)=e->registration.count;
@@ -202,6 +207,7 @@ static int native_enum_publish(void){
  if(!owner||!fresh)return 1;
  uint8_t *menu=native_menu(0x116),*desc=*(uint8_t **)(menu+0x50);
  const native_event_t *const *events=*(const native_event_t *const **)(desc+0x18);
+ owner->stock_movie_events=events;
  uint32_t mask=0;for(unsigned t=1;t<4;t++)if(STATE->enums[t])mask|=STATE->enums[t]->registration.parent_row_mask;
  for(unsigned i=0;i<10;i++){
   memcpy(owner->parent_actions[i],events[i],sizeof(owner->parent_actions[i]));owner->parent_events[i]=owner->parent_actions[i];
@@ -209,14 +215,57 @@ static int native_enum_publish(void){
    owner->parent_actions[i][j].callback=(uintptr_t)enum_movie_activate;owner->parent_actions[i][j].predicate=0;owner->parent_actions[i][j].target=0x712;}
  }*(void **)(desc+0x18)=owner->parent_events;
  menu=native_menu(0x117);desc=*(uint8_t **)(menu+0x50);events=*(const native_event_t *const **)(desc+0x18);
+ owner->stock_tone_events=events;
  for(unsigned i=0;i<9;i++){
   memcpy(owner->tone_actions[i],events[i],sizeof(owner->tone_actions[i]));owner->tone_events[i]=owner->tone_actions[i];
   for(unsigned j=0;j<16;j++)if(owner->tone_actions[i][j].callback==0x40590fc0)owner->tone_actions[i][j].callback=(uintptr_t)enum_tone_activate;
  }*(void **)(desc+0x18)=owner->tone_events;
  const uintptr_t *tc=*(const uintptr_t *const *)(menu+0x28);
+ owner->stock_tone_callbacks=tc;
  memcpy(owner->tone_callbacks,tc,sizeof(owner->tone_callbacks));
  owner->tone_populate=tc[0];owner->tone_callbacks[0]=(uintptr_t)enum_tone_populate;
  *(void **)(menu+0x28)=owner->tone_callbacks;return 1;
+}
+
+static void native_enum_unhook(void){
+ if(STATE->magic!=0x53565250)return;
+ native_enum_state_t *shutter=STATE->enums[0];
+ if(shutter&&ram_ptr_ok(shutter)&&shutter->installed){
+  uint8_t *menu=native_menu(0x2f1);
+  uint8_t *desc=menu?*(uint8_t **)(menu+0x50):NULL;
+  uint8_t *parent=native_menu(0x2ef);
+  if(menu&&desc&&stock_ptr_ok(shutter->stock_menu_callbacks)&&
+     stock_ptr_ok(shutter->stock_rows)&&stock_ptr_ok(shutter->stock_events)&&
+     shutter->stock_count){
+   *(const void **)(menu+0x28)=shutter->stock_menu_callbacks;
+   *(const void **)(desc+0x10)=shutter->stock_rows;
+   *(const void **)(desc+0x18)=shutter->stock_events;
+   *(uint16_t *)(desc+0x20)=shutter->stock_count;
+  }
+  if(parent&&stock_ptr_ok(shutter->stock_parent_callbacks))
+   *(const void **)(parent+0x28)=shutter->stock_parent_callbacks;
+  shutter->installed=0;
+  STATE->enums[0]=NULL;
+ }
+ for(unsigned t=1;t<4;t++){
+  native_enum_state_t *e=STATE->enums[t];
+  if(!e||!ram_ptr_ok(e))continue;
+  if(e->installed){
+   if(stock_ptr_ok(e->stock_movie_events)){
+    uint8_t *menu=native_menu(0x116);
+    uint8_t *desc=menu?*(uint8_t **)(menu+0x50):NULL;
+    if(desc)*(const void **)(desc+0x18)=e->stock_movie_events;
+   }
+   if(stock_ptr_ok(e->stock_tone_events)||stock_ptr_ok(e->stock_tone_callbacks)){
+    uint8_t *menu=native_menu(0x117);
+    uint8_t *desc=menu?*(uint8_t **)(menu+0x50):NULL;
+    if(desc&&stock_ptr_ok(e->stock_tone_events))*(const void **)(desc+0x18)=e->stock_tone_events;
+    if(menu&&stock_ptr_ok(e->stock_tone_callbacks))*(const void **)(menu+0x28)=e->stock_tone_callbacks;
+   }
+   e->installed=0;
+  }
+  STATE->enums[t]=NULL;
+ }
 }
 
 static void native_enum_abort(void){

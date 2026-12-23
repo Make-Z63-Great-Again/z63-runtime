@@ -135,6 +135,20 @@ z63_status_t font_ext_apply(uint32_t enable)
     return Z63_OK;
 }
 
+static void font_ext_restore(void)
+{
+    if (*(volatile uint64_t *)FONT_PTRS_SLOT != FONT_STOCK_PTRS ||
+        *(volatile uint64_t *)FONT_LENS_SLOT != FONT_STOCK_LENS) {
+        __asm__ volatile("dsb sy" ::: "memory");
+        *(volatile uint64_t *)FONT_PTRS_SLOT = FONT_STOCK_PTRS;
+        *(volatile uint64_t *)FONT_LENS_SLOT = FONT_STOCK_LENS;
+        __asm__ volatile("dsb sy" ::: "memory");
+    }
+    if (STATE->magic == 0x53565250 && STATE->font_ext && ram_ptr_ok(STATE->font_ext)) {
+        STATE->font_ext->active = 0u;
+    }
+}
+
 static z63_status_t font_ext_write(const void *expected, const void *next, size_t n)
 {
     if (n != 4u) {

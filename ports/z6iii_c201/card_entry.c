@@ -62,7 +62,7 @@ z63_status_t z63rt_c201_prepare(const z63rt_loader_t *loader, z63rt_platform_t *
         return Z63_ERR_DENIED;
     c201_clear_stale_hooks();
     int32_t (*delay)(uint32_t) = (int32_t (*)(uint32_t))0x4018ddc8ULL;
-    for (unsigned i = 0; i < 100u; ++i) {
+    for (unsigned i = 0; i < 500u; ++i) {
         if (*(const volatile uint32_t *)0xa035cef28ULL == 1u &&
             *(const volatile uint32_t *)0xa035cef40ULL == 0u &&
             *(const volatile uint32_t *)0xa0291a7f0ULL == 0x03f70002u &&
@@ -70,10 +70,10 @@ z63_status_t z63rt_c201_prepare(const z63rt_loader_t *loader, z63rt_platform_t *
             *(const volatile uint16_t *)0xa028cd770ULL == 24u &&
             ((const void *(*)(void))0x403ee214ULL)() != NULL)
             break;
-        if (delay(100) != 0)
+        if (delay(20) != 0)
             break;
     }
-    (void)delay(1000);
+    (void)delay(100);
     if (*(const volatile uint32_t *)0xa035cef28ULL != 1u ||
         *(const volatile uint32_t *)0xa035cef40ULL != 0u)
         return Z63_ERR_DENIED;

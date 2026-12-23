@@ -36,6 +36,7 @@ typedef struct {
  uint8_t rows[FRAME_ROWS][FRAME_ROW_SIZE];
  const native_event_t *events[FRAME_ROWS];
  native_event_t stock_events[16],extension_events[16];uintptr_t callbacks[5];
+ const void *stock_callbacks;
  void (*stock_populate)(void *);uint32_t codec,count,drawn,stock_count;
  uint32_t presets[LIMIT];char labels[LIMIT][32];uint16_t picker_labels[LIMIT][32];
 } native_frame_size_t;
@@ -113,6 +114,15 @@ typedef struct {
 _Static_assert(sizeof(services_t)<=0x10000,"Port state reservation");
 #include "card_writer.inc"
 #include "card_my_menu.inc"
+
+static int ram_ptr_ok(const void *p){
+ uintptr_t a=(uintptr_t)p;
+ return !(a&7u)&&a>=0xa00000000ULL&&a<0xa80000000ULL;
+}
+static int stock_ptr_ok(const void *p){
+ uintptr_t a=(uintptr_t)p;
+ return !(a&3u)&&((a>=0x40000000ULL&&a<0x46000000ULL)||(a>=0xa00000000ULL&&a<0xa80000000ULL));
+}
 
 static void *service_alloc(size_t n,size_t align){
  if(!n||n>0x400000||align>4096||(align&&(align&(align-1))))return NULL;
@@ -759,9 +769,14 @@ static void restore_insn(uintptr_t addr,uint32_t stock,uint32_t branch_op){
  }
 }
 void c201_clear_stale_hooks(void){
- if(STATE->magic==0x53565250)__atomic_store_n(&STATE->grid,NULL,__ATOMIC_RELEASE);
- unpublish_my_menu();
  restore_insn(0x403edb18ULL,0x7100181fu,0x14000000u);
+ unpublish_my_menu();
+ native_enum_unhook();
+ native_grid_unhook();
+ native_uninstall_frame_size();
+ shutter_audio_restore();
+ font_ext_restore();
+ if(STATE->magic==0x53565250)__atomic_store_n(&STATE->grid,NULL,__ATOMIC_RELEASE);
  restore_insn(0x402b39c4ULL,0xf9400408u,0x14000000u);
  restore_insn(0x4123ccfcULL,0x97fec17eu,0x94000000u);
  restore_insn(0x40327698ULL,0x17fffffcu,0x14000000u);
@@ -781,7 +796,7 @@ void c201_clear_stale_hooks(void){
  restore_insn(0x4109f718ULL,0x5281aa41u,0x14000000u);
  restore_insn(0x410a0434ULL,0x5281a954u,0x14000000u);
  restore_insn(0x40707028ULL,0x5281a948u,0x14000000u);
- native_grid_unhook();
+ restore_insn(0x40f88fb4ULL,0x7100169fu,0x14000000u);
  (void)hooks(-1);
 }
 static void c201_shutdown_unhook(void){
@@ -790,8 +805,6 @@ static void c201_shutdown_unhook(void){
  STATE->nor_overlay=0;
  STATE->ble.scan_wanted=0;
  STATE->ble.adv_wanted=0;
- grid_adapter_t *g=__atomic_load_n(&STATE->grid,__ATOMIC_ACQUIRE);
- if(g)__atomic_store_n(&g->published,0,__ATOMIC_RELEASE);
  (void)ptp_register_handler(0,0,NULL,NULL);
  c201_clear_stale_hooks();
 }
