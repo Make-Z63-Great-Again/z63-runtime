@@ -37,3 +37,9 @@ The advertisement is refreshed only on mask changes (and once when enabling).
 The BLE API is the Z63 runtime `adv_set` operation; QEMU has no BLE backend, so
 the advertisement call returns UNSUPPORTED there and the key handling itself
 still works.
+
+## ESP32-S3 Receiver
+
+`esp32/` contains the companion PlatformIO ESP32-S3 BLE-to-USB XInput/HID
+receiver firmware (`platformio.ini`, `src/`) and host keymap configuration
+tools (`tools/start_config.py`, `tools/z6p_config.html`, `tools/z6p_keymon.py`).

@@ -1,0 +1,1347 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Z6III 手柄映射配置</title>
+<style>
+  :root {
+    --bg: #0f1318;
+    --panel: #171d25;
+    --panel-2: #1f2732;
+    --border: #2c3645;
+    --text: #e6edf3;
+    --muted: #8b9bb0;
+    --accent: #3fb950;
+    --accent-dim: rgba(63, 185, 80, 0.22);
+    --select: #58a6ff;
+    --select-dim: rgba(88, 166, 255, 0.24);
+    --warn: #d29922;
+    --danger: #f85149;
+    --live: #f0883e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.45;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 20px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+  }
+  header h1 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .badge {
+    font-size: 12px;
+    font-weight: 500;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--panel-2);
+    color: var(--muted);
+    border: 1px solid var(--border);
+  }
+  .badge.ok { color: var(--accent); border-color: var(--accent); background: var(--accent-dim); }
+  .badge.warn { color: var(--warn); border-color: var(--warn); }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  button, select {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 12px;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background .12s, border-color .12s, color .12s;
+  }
+  button:hover:not(:disabled), select:hover:not(:disabled) {
+    border-color: var(--select);
+  }
+  button:disabled, select:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+  }
+  button.primary {
+    background: #238636;
+    border-color: #2ea043;
+    color: #fff;
+    font-weight: 600;
+  }
+  button.primary:hover:not(:disabled) { background: #2ea043; }
+  button.danger {
+    color: var(--danger);
+    border-color: rgba(248,81,73,.4);
+  }
+  button.danger:hover:not(:disabled) { background: rgba(248,81,73,.14); border-color: var(--danger); }
+  button.active {
+    background: var(--select-dim);
+    border-color: var(--select);
+    color: #fff;
+  }
+
+  .statusbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    padding: 9px 20px;
+    background: #12171e;
+    border-bottom: 1px solid var(--border);
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .statusbar strong { color: var(--text); font-weight: 600; }
+  .statusbar .pill-live { color: var(--accent); }
+
+  main {
+    display: grid;
+    grid-template-columns: minmax(480px, 1.35fr) minmax(320px, 1fr);
+    gap: 16px;
+    padding: 16px 20px;
+    max-width: 1440px;
+    margin: 0 auto;
+  }
+  @media (max-width: 980px) {
+    main { grid-template-columns: 1fr; }
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 16px;
+  }
+  .card-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--muted);
+    margin: 0 0 10px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .banner {
+    padding: 10px 14px;
+    border-radius: 8px;
+    margin-bottom: 12px;
+    font-size: 13.5px;
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .banner.waiting {
+    border-color: var(--select);
+    background: var(--select-dim);
+    color: #dbeafe;
+  }
+  .banner.error {
+    border-color: var(--danger);
+    background: rgba(248,81,73,.15);
+    color: #ffd7d5;
+  }
+  .banner.ok {
+    border-color: var(--accent);
+    background: var(--accent-dim);
+    color: #d2f4d8;
+  }
+
+  /* Controller SVG */
+  .pad-wrap {
+    width: 100%;
+    user-select: none;
+  }
+  .pad-wrap svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+  .ctrl {
+    cursor: pointer;
+    transition: filter .08s;
+  }
+  .ctrl .shape {
+    fill: #252f3d;
+    stroke: #46556b;
+    stroke-width: 2;
+    transition: fill .08s, stroke .08s;
+  }
+  .ctrl:hover .shape {
+    fill: #2f3c4f;
+    stroke: var(--select);
+  }
+  .ctrl.bound .shape {
+    stroke: #56735d;
+  }
+  .ctrl.selected .shape {
+    fill: #1f3b5b;
+    stroke: var(--select);
+    stroke-width: 3;
+  }
+  .ctrl.live .shape {
+    fill: #1e4d2b;
+    stroke: var(--accent);
+    stroke-width: 3;
+  }
+  .ctrl.selected.live .shape {
+    fill: #2a5d3b;
+    stroke: #7ee787;
+  }
+  .ctrl text {
+    fill: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    text-anchor: middle;
+    dominant-baseline: central;
+    pointer-events: none;
+  }
+  .ctrl text.small { font-size: 10.5px; fill: #cbd5e1; }
+  .ctrl text.sub { font-size: 9.5px; fill: #8b9bb0; font-weight: 500; }
+
+  .opt-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-top: 10px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .opt-row label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+  }
+
+  /* Binding detail & table */
+  .detail {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+    margin-bottom: 12px;
+  }
+  .detail-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .detail-head strong { font-size: 15px; }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-height: 26px;
+    margin-bottom: 10px;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #0f1620;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .chip .b { color: var(--select); }
+
+  .list-wrap {
+    max-height: 410px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+  }
+  th, td {
+    padding: 7px 10px;
+    text-align: left;
+    border-bottom: 1px solid #222b37;
+  }
+  th {
+    position: sticky;
+    top: 0;
+    background: #1b222c;
+    color: var(--muted);
+    font-weight: 600;
+  }
+  tr.row { cursor: pointer; }
+  tr.row:hover { background: #1e2631; }
+  tr.row.selected { background: var(--select-dim); }
+  tr.row.live { background: var(--accent-dim); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  .muted { color: var(--muted); }
+
+  button.row-clr {
+    padding: 2px 8px;
+    font-size: 12px;
+    line-height: 1.2;
+    color: var(--danger);
+    border-color: rgba(248,81,73,.35);
+    background: transparent;
+  }
+  button.row-clr:hover:not(:disabled) {
+    background: rgba(248,81,73,.16);
+    border-color: var(--danger);
+  }
+  .gyro-panel {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+    display: grid;
+    grid-template-columns: 112px 1fr;
+    gap: 14px;
+    align-items: center;
+  }
+  .gyro-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 8px 12px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .gyro-grid label {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .gyro-grid label.inline {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    color: var(--text);
+  }
+  .gyro-vals {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--text);
+  }
+  .logbox {
+    margin-top: 12px;
+    background: #0b0e12;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px;
+    color: #9fb1c6;
+    height: 120px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>
+    Z6III 手柄映射配置
+    <span id="connBadge" class="badge">未连接</span>
+    <span id="modeBadge" class="badge">模式: -</span>
+  </h1>
+  <div class="controls">
+    <button id="btnConnect" class="primary">连接 ESP32</button>
+    <button id="btnRefresh" disabled>刷新映射</button>
+    <select id="modeSelect" disabled title="切换 USB 设备模式（会重启 ESP32）">
+      <option value="0">Xbox 360 (XInput)</option>
+      <option value="1">通用 HID 手柄</option>
+    </select>
+    <button id="btnMode" disabled>应用模式</button>
+    <button id="btnClearAll" class="danger" disabled>清空全部</button>
+    <button id="btnReset" class="danger" disabled>恢复默认</button>
+  </div>
+</header>
+
+<div class="statusbar">
+  <span>BLE 广播包: <strong id="stSeen">-</strong></span>
+  <span>Z6P 包: <strong id="stZ6p" class="pill-live">-</strong></span>
+  <span>新 seq: <strong id="stApp">-</strong></span>
+  <span>丢 EV: <strong id="stDrop">-</strong></span>
+  <span>当前相机按键: <strong id="curKeys">无</strong></span>
+</div>
+
+<main>
+  <section class="card">
+    <div class="card-title">
+      <span>点击手柄上的任意按键/方向，然后在相机上按对应按键完成绑定</span>
+      <span class="muted">DELETE 固定退出手柄模式，无法绑定</span>
+    </div>
+    <div id="banner" class="banner">
+      <span id="bannerText">请使用 Chrome 或 Edge 点击右上角「连接 ESP32」，在弹窗中选择 usbmodem 串口。</span>
+      <div class="controls" style="flex-shrink:0">
+        <button id="btnBannerClear" class="danger" style="display:none">清除此键</button>
+        <button id="btnCancel" style="display:none">取消绑定</button>
+      </div>
+    </div>
+
+    <div class="pad-wrap">
+      <svg viewBox="0 0 820 470" xmlns="http://www.w3.org/2000/svg" id="padSvg">
+        <!-- Controller body -->
+        <path d="M165,120 C120,120 75,185 60,295 C48,382 65,438 112,440 C152,442 182,380 222,340 C248,314 275,308 410,308 C545,308 572,314 598,340 C638,380 668,442 708,440 C755,438 772,382 760,295 C745,185 700,120 655,120 Z"
+              fill="#1b222c" stroke="#303c4d" stroke-width="3"/>
+        <path d="M210,132 L610,132 C628,132 642,140 652,155 C600,145 555,140 410,140 C265,140 220,145 168,155 C178,140 192,132 210,132 Z"
+              fill="#12171e" opacity="0.6"/>
+
+        <!-- Triggers LT / RT -->
+        <g class="ctrl" data-target="6">
+          <rect class="shape" x="125" y="18" width="128" height="44" rx="14"/>
+          <text x="189" y="34">LT (左扳机)</text>
+          <text class="sub" x="189" y="51" data-bind-label="6"></text>
+        </g>
+        <g class="ctrl" data-target="7">
+          <rect class="shape" x="567" y="18" width="128" height="44" rx="14"/>
+          <text x="631" y="34">RT (右扳机)</text>
+          <text class="sub" x="631" y="51" data-bind-label="7"></text>
+        </g>
+
+        <!-- Bumpers LB / RB -->
+        <g class="ctrl" data-target="4">
+          <rect class="shape" x="115" y="70" width="148" height="40" rx="12"/>
+          <text x="189" y="85">LB (左肩键)</text>
+          <text class="sub" x="189" y="100" data-bind-label="4"></text>
+        </g>
+        <g class="ctrl" data-target="5">
+          <rect class="shape" x="557" y="70" width="148" height="40" rx="12"/>
+          <text x="631" y="85">RB (右肩键)</text>
+          <text class="sub" x="631" y="100" data-bind-label="5"></text>
+        </g>
+
+        <!-- Center buttons: View / Guide / Menu -->
+        <g class="ctrl" data-target="8">
+          <rect class="shape" x="305" y="188" width="60" height="32" rx="16"/>
+          <text class="small" x="335" y="204">View</text>
+        </g>
+        <g class="ctrl" data-target="12">
+          <circle class="shape" cx="410" cy="176" r="28"/>
+          <text x="410" y="176">Xbox</text>
+        </g>
+        <g class="ctrl" data-target="9">
+          <rect class="shape" x="455" y="188" width="60" height="32" rx="16"/>
+          <text class="small" x="485" y="204">Menu</text>
+        </g>
+
+        <!-- Left Stick (LS + L3) -->
+        <circle cx="218" cy="222" r="76" fill="#141a22" stroke="#2c3645" stroke-width="2"/>
+        <g class="ctrl" data-target="17">
+          <path class="shape" d="M218,150 L248,184 L188,184 Z"/>
+          <text class="small" x="218" y="172">LS↑</text>
+        </g>
+        <g class="ctrl" data-target="18">
+          <path class="shape" d="M218,294 L248,260 L188,260 Z"/>
+          <text class="small" x="218" y="272">LS↓</text>
+        </g>
+        <g class="ctrl" data-target="19">
+          <path class="shape" d="M146,222 L180,192 L180,252 Z"/>
+          <text class="small" x="168" y="222">←</text>
+        </g>
+        <g class="ctrl" data-target="20">
+          <path class="shape" d="M290,222 L256,192 L256,252 Z"/>
+          <text class="small" x="268" y="222">→</text>
+        </g>
+        <g class="ctrl" data-target="10">
+          <circle class="shape" cx="218" cy="222" r="28"/>
+          <text class="small" x="218" y="222">L3</text>
+        </g>
+
+        <!-- D-Pad -->
+        <circle cx="315" cy="316" r="64" fill="#141a22" stroke="#2c3645" stroke-width="2"/>
+        <g class="ctrl" data-target="13">
+          <rect class="shape" x="295" y="256" width="40" height="44" rx="7"/>
+          <text class="small" x="315" y="278">↑</text>
+        </g>
+        <g class="ctrl" data-target="14">
+          <rect class="shape" x="295" y="332" width="40" height="44" rx="7"/>
+          <text class="small" x="315" y="354">↓</text>
+        </g>
+        <g class="ctrl" data-target="15">
+          <rect class="shape" x="255" y="296" width="44" height="40" rx="7"/>
+          <text class="small" x="277" y="316">←</text>
+        </g>
+        <g class="ctrl" data-target="16">
+          <rect class="shape" x="331" y="296" width="44" height="40" rx="7"/>
+          <text class="small" x="353" y="316">→</text>
+        </g>
+        <circle cx="315" cy="316" r="14" fill="#1f2732" stroke="#303c4d"/>
+
+        <!-- Right Stick (RS + R3) -->
+        <circle cx="515" cy="316" r="72" fill="#141a22" stroke="#2c3645" stroke-width="2"/>
+        <g class="ctrl" data-target="21">
+          <path class="shape" d="M515,248 L543,280 L487,280 Z"/>
+          <text class="small" x="515" y="269">RS↑</text>
+        </g>
+        <g class="ctrl" data-target="22">
+          <path class="shape" d="M515,384 L543,352 L487,352 Z"/>
+          <text class="small" x="515" y="363">RS↓</text>
+        </g>
+        <g class="ctrl" data-target="23">
+          <path class="shape" d="M447,316 L479,288 L479,344 Z"/>
+          <text class="small" x="468" y="316">←</text>
+        </g>
+        <g class="ctrl" data-target="24">
+          <path class="shape" d="M583,316 L551,288 L551,344 Z"/>
+          <text class="small" x="562" y="316">→</text>
+        </g>
+        <g class="ctrl" data-target="11">
+          <circle class="shape" cx="515" cy="316" r="26"/>
+          <text class="small" x="515" y="316">R3</text>
+        </g>
+
+        <!-- ABXY -->
+        <g class="ctrl" data-target="3">
+          <circle class="shape" cx="618" cy="176" r="25"/>
+          <text x="618" y="176" style="fill:#f2cc60">Y</text>
+        </g>
+        <g class="ctrl" data-target="2">
+          <circle class="shape" cx="568" cy="222" r="25"/>
+          <text x="568" y="222" style="fill:#58a6ff">X</text>
+        </g>
+        <g class="ctrl" data-target="1">
+          <circle class="shape" cx="668" cy="222" r="25"/>
+          <text x="668" y="222" style="fill:#ff7b72">B</text>
+        </g>
+        <g class="ctrl" data-target="0">
+          <circle class="shape" cx="618" cy="268" r="25"/>
+          <text x="618" y="268" style="fill:#56d364">A</text>
+        </g>
+
+        <!-- Bottom legends for center/sticks -->
+        <text x="410" y="232" class="sub" text-anchor="middle" fill="#8b9bb0" font-size="11">点击任意区域开始绑定 · 绿框表示实时按下</text>
+      </svg>
+    </div>
+
+    <div class="opt-row">
+      <label><input type="checkbox" id="chkDiag" checked> 方向键包含斜向（推荐：SW0/SW2 上下左右自动涵盖斜向位）</label>
+      <label><input type="checkbox" id="chkAddMode"> 绑定时采用「追加按键」（不覆盖已有绑定）</label>
+    </div>
+
+    <div class="gyro-panel">
+      <svg id="gyroViz" viewBox="0 0 104 104" width="104" height="104" style="background:#11161d;border:1px solid var(--border);border-radius:10px">
+        <line x1="52" y1="6" x2="52" y2="98" stroke="#2c3645" stroke-width="1"/>
+        <line x1="6" y1="52" x2="98" y2="52" stroke="#2c3645" stroke-width="1"/>
+        <circle cx="52" cy="52" r="38" fill="none" stroke="#263140" stroke-dasharray="3,3"/>
+        <circle id="gyroDot" cx="52" cy="52" r="7" fill="#3fb950"/>
+      </svg>
+      <div class="gyro-grid">
+        <div class="gyro-vals">
+          <span><strong>右摇杆模拟来源</strong></span>
+          <span>后波轮: <strong id="dValX">0</strong></span>
+          <span>前波轮: <strong id="dValY">0</strong></span>
+          <span>GX: <strong id="gValX">0</strong></span>
+          <span>GY: <strong id="gValY">0</strong></span>
+          <span class="muted">输出: <strong id="gOut">-</strong></span>
+          <span class="muted" id="gBiasLbl"></span>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span>来源</span>
+          <select id="rsSource">
+            <option value="0">关闭</option>
+            <option value="1" selected>前后波轮（推荐）</option>
+            <option value="2">陀螺仪</option>
+          </select>
+        </div>
+        <div style="display:flex;gap:12px;align-items:center">
+          <select id="gyroXAxis" style="display:none"><option value="0" selected>X</option></select>
+          <select id="gyroYAxis" style="display:none"><option value="1" selected>Y</option></select>
+          <label class="inline"><input type="checkbox" id="gyroXInv"> 水平反转</label>
+          <label class="inline"><input type="checkbox" id="gyroYInv"> 垂直反转</label>
+        </div>
+        <label><span id="gyroDzName">单格脉冲时长</span>: <span id="gyroDzLbl">120</span><span id="gyroDzUnit"> ms</span>
+          <input type="range" id="gyroDz" min="30" max="300" step="10" value="120">
+        </label>
+        <label><span id="gyroScName">转动力度</span>: <span id="gyroScLbl">75</span><span id="gyroScUnit"> %</span>
+          <input type="range" id="gyroSc" min="20" max="100" step="5" value="75">
+        </label>
+        <div style="grid-column:1 / -1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:2px">
+          <button id="btnGyroBindZero">绑定归零/复位键</button>
+          <button id="btnGyroZeroNow" disabled>立即归零/复位</button>
+          <span class="muted">当前键: <strong id="gyroZeroLbl" class="mono">未绑定</strong></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-title">
+      <span>当前选中键与全部映射</span>
+      <span class="muted">配置自动存入 ESP32 闪存</span>
+    </div>
+
+    <div class="detail">
+      <div class="detail-head">
+        <strong id="selName">未选中</strong>
+        <div class="controls">
+          <button id="btnBindSet" disabled>替换绑定</button>
+          <button id="btnBindAdd" disabled>追加按键</button>
+          <button id="btnClear" class="danger" disabled>清除</button>
+        </div>
+      </div>
+      <div id="selChips" class="chips">
+        <span class="muted">点击左侧手柄按键或下方列表项</span>
+      </div>
+      <div class="muted" style="font-size:12px">
+        提示：比如把 <code>OK</code> 和 <code>RELEASE_ON</code> 都绑到 <strong>A</strong>，可先替换绑 OK，再点「追加按键」按快门全按。
+      </div>
+    </div>
+
+    <div class="list-wrap">
+      <table>
+        <thead>
+          <tr><th style="width:120px">Xbox 按键</th><th>已绑定相机按键</th><th style="width:52px;text-align:center">清除</th></tr>
+        </thead>
+        <tbody id="bindTable"></tbody>
+      </table>
+    </div>
+
+    <div id="logBox" class="logbox"></div>
+  </section>
+</main>
+
+<script>
+const SW0_MAIN = 0x00000200;
+const SW1_DELETE = 0x00004000;
+
+const TARGETS = [
+  { id: 0,  name: "A" },
+  { id: 1,  name: "B" },
+  { id: 2,  name: "X" },
+  { id: 3,  name: "Y" },
+  { id: 4,  name: "LB (左肩键)" },
+  { id: 5,  name: "RB (右肩键)" },
+  { id: 6,  name: "LT (左扳机)" },
+  { id: 7,  name: "RT (右扳机)" },
+  { id: 8,  name: "View (视图)" },
+  { id: 9,  name: "Menu (菜单)" },
+  { id: 10, name: "L3 (左摇杆按下)" },
+  { id: 11, name: "R3 (右摇杆按下)" },
+  { id: 12, name: "Xbox (Guide)" },
+  { id: 13, name: "十字键 ↑" },
+  { id: 14, name: "十字键 ↓" },
+  { id: 15, name: "十字键 ←" },
+  { id: 16, name: "十字键 →" },
+  { id: 17, name: "左摇杆 ↑" },
+  { id: 18, name: "左摇杆 ↓" },
+  { id: 19, name: "左摇杆 ←" },
+  { id: 20, name: "左摇杆 →" },
+  { id: 21, name: "右摇杆 ↑" },
+  { id: 22, name: "右摇杆 ↓" },
+  { id: 23, name: "右摇杆 ←" },
+  { id: 24, name: "右摇杆 →" },
+  { id: 25, name: "陀螺仪归零/离合" },
+];
+
+const SW_NAMES = {
+  0: {
+    0x00000001: "LEFT_DOWN", 0x00000002: "LEFT_UP",
+    0x00000004: "RIGHT_DOWN", 0x00000008: "RIGHT_UP",
+    0x00000010: "DOWN", 0x00000020: "UP",
+    0x00000040: "LEFT", 0x00000080: "RIGHT",
+    0x00000100: "ILLUMINATE", 0x00000200: "MAIN",
+    0x00000400: "EXP_CORRECT", 0x00000800: "EXP_MODE",
+    0x00001000: "AEAF_LOCK_VPOS", 0x00002000: "AEAF_LOCK",
+    0x00004000: "FUNCTION", 0x00008000: "CENTER",
+    0x00020000: "F_MIN", 0x00100000: "AF_ON_VPOS",
+    0x00200000: "AF_ON", 0x00400000: "FLASH",
+    0x00800000: "BRACKET", 0x04000000: "RELEASE_ON_10PIN",
+    0x08000000: "RELEASE_HALF_10PIN", 0x10000000: "RELEASE_ON_VPOS",
+    0x20000000: "RELEASE_HALF_VPOS", 0x40000000: "RELEASE_ON",
+    0x80000000: "RELEASE_HALF",
+  },
+  1: {
+    0x00000001: "OK", 0x00000002: "PLAY",
+    0x00000004: "THUMBNAIL", 0x00000008: "ZOOM",
+    0x00000010: "LIVEVIEW", 0x00000020: "PROTECT",
+    0x00000040: "HELP", 0x00000080: "INFO",
+    0x00000100: "CENTER_VPOS", 0x00000400: "I",
+    0x00000800: "PICTURE_CONTROL", 0x00002000: "MOVIE",
+    0x00004000: "DELETE", 0x00008000: "MENU",
+    0x00010000: "LEFT_DOWN_VPOS", 0x00020000: "LEFT_UP_VPOS",
+    0x00040000: "RIGHT_DOWN_VPOS", 0x00080000: "RIGHT_UP_VPOS",
+    0x00100000: "DOWN_VPOS", 0x00200000: "UP_VPOS",
+    0x00400000: "LEFT_VPOS", 0x00800000: "RIGHT_VPOS",
+    0x01000000: "FUNCTION_10PIN", 0x02000000: "FUNCTION_VPOS",
+    0x04000000: "AE_MEASURE_MODE", 0x08000000: "RELEASE_MODE",
+    0x10000000: "AF_MODE", 0x20000000: "ISO",
+    0x40000000: "WB", 0x80000000: "QUALITY",
+  },
+  2: {
+    0x00000001: "SS_LEFT_DOWN", 0x00000002: "SS_LEFT_UP",
+    0x00000004: "SS_RIGHT_DOWN", 0x00000008: "SS_RIGHT_UP",
+    0x00000010: "SS_DOWN", 0x00000020: "SS_UP",
+    0x00000040: "SS_LEFT", 0x00000080: "SS_RIGHT",
+    0x00001000: "FN4", 0x00002000: "FN3", 0x00004000: "FN2",
+    0x00008000: "SS_CENTER", 0x00080000: "FEATURE",
+    0x00100000: "DISP", 0x00200000: "ACTION",
+    0x00400000: "MAP", 0x00800000: "WIFI",
+  },
+};
+
+// Cardinal -> cardinal + diagonal expansion for SW0 and SW2
+const DIAG_EXPAND = {
+  0x00000020: 0x0000002A, // UP | RIGHT_UP | LEFT_UP
+  0x00000010: 0x00000015, // DOWN | RIGHT_DOWN | LEFT_DOWN
+  0x00000040: 0x00000043, // LEFT | LEFT_UP | LEFT_DOWN
+  0x00000080: 0x0000008C, // RIGHT | RIGHT_UP | RIGHT_DOWN
+};
+
+function decodeMaskShort(bank, mask) {
+  const m = mask >>> 0;
+  if (bank === 0 || bank === 2) {
+    const p = bank === 2 ? "SS_" : "";
+    if (m === 0x2A) return p + "UP(+斜向)";
+    if (m === 0x15) return p + "DOWN(+斜向)";
+    if (m === 0x43) return p + "LEFT(+斜向)";
+    if (m === 0x8C) return p + "RIGHT(+斜向)";
+  }
+  const names = [];
+  for (let bit = 0; bit < 32; bit++) {
+    const bitVal = (1 << bit) >>> 0;
+    if ((m & bitVal) !== 0) {
+      names.push(SW_NAMES[bank][bitVal] || `0x${bitVal.toString(16)}`);
+    }
+  }
+  return names.length ? names.join(" | ") : `0x${m.toString(16)}`;
+}
+
+function decodeCurrentKeys(sw) {
+  const out = [];
+  for (let b = 0; b < 3; b++) {
+    const m = (b === 0 ? (sw[0] & ~SW0_MAIN) : sw[b]) >>> 0;
+    for (let bit = 0; bit < 32; bit++) {
+      const bitVal = (1 << bit) >>> 0;
+      if ((m & bitVal) !== 0) {
+        out.push(SW_NAMES[b][bitVal] || `SW${b}_0x${bitVal.toString(16)}`);
+      }
+    }
+  }
+  return out;
+}
+
+let port = null, reader = null, writer = null, readLoopAbort = false;
+let rxBuf = "";
+let bindings = []; // [{target, bank, mask}]
+let pendingBindings = null;
+let usbMode = 0;
+let selectedTarget = null;
+let listenTarget = null;
+let listenMode = "SET"; // "SET" or "ADD"
+let prevSw = [0, 0, 0];
+let lastSt = null;
+let logLines = [];
+let gyroCfg = { enabled: 1, x_axis: 0, y_axis: 1, x_sign: 1, y_sign: 1, deadzone: 120, scale: 75 };
+let curGyro = [0, 0, 0];
+let curDial = [0, 0];
+let gyroBias = [0, 0, 0];
+let prevZeroHeld = false;
+
+const $ = (id) => document.getElementById(id);
+
+function logMsg(msg) {
+  const ts = new Date().toLocaleTimeString();
+  logLines.push(`[${ts}] ${msg}`);
+  if (logLines.length > 80) logLines.shift();
+  const box = $("logBox");
+  box.textContent = logLines.join("\n");
+  box.scrollTop = box.scrollHeight;
+}
+
+function updateBannerButtons() {
+  const show = listenTarget !== null ? "inline-block" : "none";
+  $("btnCancel").style.display = show;
+  $("btnBannerClear").style.display = show;
+}
+
+function setBanner(text, kind = "") {
+  const b = $("banner");
+  b.className = "banner" + (kind ? " " + kind : "");
+  $("bannerText").textContent = text;
+  updateBannerButtons();
+}
+
+function setConnectedUI(connected) {
+  $("btnConnect").textContent = connected ? "断开连接" : "连接 ESP32";
+  $("btnRefresh").disabled = !connected;
+  $("modeSelect").disabled = !connected;
+  $("btnMode").disabled = !connected;
+  $("btnClearAll").disabled = !connected;
+  $("btnReset").disabled = !connected;
+  $("btnGyroZeroNow").disabled = !connected;
+  const badge = $("connBadge");
+  badge.textContent = connected ? "已连接" : "未连接";
+  badge.className = "badge" + (connected ? " ok" : "");
+  if (!connected) {
+    $("modeBadge").textContent = "模式: -";
+    $("modeBadge").className = "badge";
+    listenTarget = null;
+    updateSelectionUI();
+  }
+}
+
+async function sendLine(cmd) {
+  if (!writer) return;
+  const enc = new TextEncoder();
+  await writer.write(enc.encode(cmd + "\n"));
+}
+
+async function connectSerial() {
+  if (!("serial" in navigator)) {
+    setBanner("当前浏览器不支持 Web Serial，请使用 Chrome 或 Edge 打开。", "error");
+    return;
+  }
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+    writer = port.writable.getWriter();
+    reader = port.readable.getReader();
+    readLoopAbort = false;
+    rxBuf = "";
+    lastSt = null;
+    setConnectedUI(true);
+    setBanner("已连接 ESP32，正在读取当前映射…", "ok");
+    logMsg("串口已打开 (115200)");
+    readLoop();
+    await sendLine("LOG 1");
+    await sendLine("GET");
+  } catch (e) {
+    logMsg("连接失败: " + e.message);
+    setBanner("连接取消或失败: " + e.message, "error");
+    await disconnectSerial();
+  }
+}
+
+async function disconnectSerial() {
+  readLoopAbort = true;
+  try { if (writer) { await sendLine("LOG 0"); } } catch {}
+  try { if (reader) { await reader.cancel(); reader.releaseLock(); } } catch {}
+  try { if (writer) { writer.releaseLock(); } } catch {}
+  try { if (port) { await port.close(); } } catch {}
+  reader = null; writer = null; port = null;
+  setConnectedUI(false);
+}
+
+async function readLoop() {
+  const dec = new TextDecoder();
+  try {
+    while (!readLoopAbort && reader) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      rxBuf += dec.decode(value, { stream: true });
+      let idx;
+      while ((idx = rxBuf.indexOf("\n")) >= 0) {
+        const line = rxBuf.slice(0, idx).trim();
+        rxBuf = rxBuf.slice(idx + 1);
+        if (line) handleLine(line);
+      }
+    }
+  } catch (e) {
+    if (!readLoopAbort) {
+      logMsg("串口断开: " + e.message);
+      setBanner("串口已断开（如刚切换了 USB 模式，请重新点击连接）。", "warn");
+    }
+  } finally {
+    if (!readLoopAbort) await disconnectSerial();
+  }
+}
+
+function handleLine(line) {
+  if (line.startsWith("MODE ")) {
+    const m = parseInt(line.slice(5), 10);
+    if (!isNaN(m)) {
+      usbMode = m;
+      pendingBindings = [];
+      $("modeSelect").value = String(m);
+      $("modeBadge").textContent = "模式: " + (m === 0 ? "Xbox 360" : "通用 HID");
+      $("modeBadge").className = "badge ok";
+    }
+    return;
+  }
+  if (line.startsWith("BIND ")) {
+    const p = line.split(/\s+/);
+    if (p.length === 4 && pendingBindings) {
+      pendingBindings.push({
+        target: parseInt(p[1], 10),
+        bank: parseInt(p[2], 10),
+        mask: (parseInt(p[3], 16) >>> 0),
+      });
+    }
+    return;
+  }
+  if (line.startsWith("GYRO ")) {
+    const p = line.slice(5).trim().split(/\s+/).map(Number);
+    if (p.length === 7 && p.every((x) => !isNaN(x))) {
+      gyroCfg = {
+        enabled: p[0], x_axis: p[1], y_axis: p[2],
+        x_sign: p[3], y_sign: p[4], deadzone: p[5], scale: p[6],
+      };
+      syncGyroUI();
+    }
+    return;
+  }
+  if (line === "END") {
+    if (pendingBindings) {
+      bindings = pendingBindings;
+      pendingBindings = null;
+      renderBindings();
+      updateSelectionUI();
+      logMsg(`已加载 ${bindings.length} 条绑定规则`);
+    }
+    return;
+  }
+  if (line.startsWith("OK ") || line.startsWith("ERR ")) {
+    logMsg(line);
+    if (line.startsWith("OK SET") || line.startsWith("OK ADD") ||
+        line.startsWith("OK CLR") || line.startsWith("OK RESET")) {
+      sendLine("GET");
+    } else if (line.startsWith("OK GYRO") || line.startsWith("OK ZERO")) {
+      if (line.startsWith("OK ZERO")) setBanner("已记录当前陀螺仪零点。", "ok");
+    } else if (line.startsWith("OK MODE ")) {
+      setBanner("USB 模式已保存，ESP32 正在重启，请稍等 2 秒后重新连接。", "ok");
+    } else if (line.startsWith("ERR ")) {
+      setBanner("命令失败: " + line, "error");
+    }
+    return;
+  }
+  if (line.startsWith("ST ")) {
+    const p = line.split(/\s+/).map(Number);
+    if (p.length >= 6) {
+      if (lastSt && p[1] > lastSt[1]) {
+        const dt = (p[1] - lastSt[1]) / 1000;
+        $("stSeen").textContent = ((p[2] - lastSt[2]) / dt).toFixed(1) + "/s";
+        $("stZ6p").textContent = ((p[3] - lastSt[3]) / dt).toFixed(1) + "/s";
+        $("stApp").textContent = ((p[4] - lastSt[4]) / dt).toFixed(1) + "/s";
+        $("stDrop").textContent = String(p[5]);
+      }
+      lastSt = p;
+    }
+    return;
+  }
+  if (line.startsWith("EV ")) {
+    const p = line.split(/\s+/);
+    if (p.length < 5) return;
+    const sw = [
+      (parseInt(p[2], 16) >>> 0),
+      (parseInt(p[3], 16) >>> 0),
+      (parseInt(p[4], 16) >>> 0),
+    ];
+    if (p.length >= 10) {
+      curGyro = [parseInt(p[6], 10) || 0, parseInt(p[7], 10) || 0, 0];
+      curDial = [parseInt(p[8], 10) || 0, parseInt(p[9], 10) || 0];
+      updateGyroViz();
+    } else if (p.length >= 9) {
+      curGyro = [parseInt(p[6], 10) || 0, parseInt(p[7], 10) || 0, parseInt(p[8], 10) || 0];
+      updateGyroViz();
+    }
+    onCameraMasks(sw);
+    return;
+  }
+  logMsg(line);
+}
+
+function onCameraMasks(sw) {
+  const keys = decodeCurrentKeys(sw);
+  $("curKeys").textContent = keys.length ? keys.join(", ") : "无";
+
+  // Update live highlight on SVG & table rows
+  const eff0 = (sw[0] & ~SW0_MAIN) >>> 0;
+  const eff = [eff0, sw[1], sw[2]];
+  const liveTargets = new Set();
+  for (const b of bindings) {
+    if ((eff[b.bank] & b.mask) !== 0) liveTargets.add(b.target);
+  }
+  const zeroHeld = liveTargets.has(25);
+  if (zeroHeld && !prevZeroHeld) {
+    gyroBias = [...curGyro];
+  }
+  prevZeroHeld = zeroHeld;
+  updateGyroViz();
+  document.querySelectorAll(".ctrl").forEach((el) => {
+    const t = parseInt(el.dataset.target, 10);
+    el.classList.toggle("live", liveTargets.has(t));
+  });
+  document.querySelectorAll("#bindTable tr.row").forEach((el) => {
+    const t = parseInt(el.dataset.target, 10);
+    el.classList.toggle("live", liveTargets.has(t));
+  });
+
+  // If listening for a new binding, look for a rising bit (excluding MAIN & DELETE)
+  if (listenTarget !== null) {
+    for (let bank = 0; bank < 3; bank++) {
+      let rising = (sw[bank] & ~prevSw[bank]) >>> 0;
+      if (bank === 0) rising = (rising & ~SW0_MAIN) >>> 0;
+      if (bank === 1) rising = (rising & ~SW1_DELETE) >>> 0;
+      if (rising !== 0) {
+        let bit = (rising & -rising) >>> 0;
+        if ($("chkDiag").checked && (bank === 0 || bank === 2) && DIAG_EXPAND[bit]) {
+          bit = DIAG_EXPAND[bit] >>> 0;
+        }
+        const t = listenTarget;
+        const cmd = listenMode;
+        const tName = TARGETS[t].name;
+        const keyLabel = decodeMaskShort(bank, bit);
+        listenTarget = null;
+        const hex = bit.toString(16).padStart(8, "0");
+        sendLine(`${cmd} ${t} ${bank} ${hex}`);
+        setBanner(`已将 ${keyLabel} ${cmd === "ADD" ? "追加" : "绑定"}到「${tName}」`, "ok");
+        logMsg(`发送: ${cmd} ${t} ${bank} ${hex} (${tName} <- ${keyLabel})`);
+        updateSelectionUI();
+        break;
+      }
+    }
+  }
+
+  prevSw = sw;
+}
+
+function bindingsFor(target) {
+  return bindings.filter((b) => b.target === target);
+}
+
+function renderBindings() {
+  const tbody = $("bindTable");
+  tbody.innerHTML = "";
+  for (const t of TARGETS) {
+    const list = bindingsFor(t.id);
+    const tr = document.createElement("tr");
+    tr.className = "row" + (selectedTarget === t.id ? " selected" : "");
+    tr.dataset.target = String(t.id);
+    const td1 = document.createElement("td");
+    td1.textContent = t.name;
+    const td2 = document.createElement("td");
+    if (list.length === 0) {
+      td2.innerHTML = '<span class="muted">未绑定</span>';
+    } else {
+      td2.className = "mono";
+      td2.textContent = list.map((b) => decodeMaskShort(b.bank, b.mask)).join("  +  ");
+    }
+    const td3 = document.createElement("td");
+    td3.style.textAlign = "center";
+    if (list.length > 0) {
+      const btn = document.createElement("button");
+      btn.className = "row-clr";
+      btn.textContent = "×";
+      btn.title = `清除「${t.name}」的绑定`;
+      btn.disabled = !writer;
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        clearTargetBinding(t.id);
+      });
+      td3.appendChild(btn);
+    }
+    tr.appendChild(td1);
+    tr.appendChild(td2);
+    tr.appendChild(td3);
+    tr.addEventListener("click", () => selectAndListen(t.id, $("chkAddMode").checked ? "ADD" : "SET"));
+    tbody.appendChild(tr);
+
+    // Update SVG bound state & optional sub label
+    const svgEl = document.querySelector(`.ctrl[data-target="${t.id}"]`);
+    if (svgEl) svgEl.classList.toggle("bound", list.length > 0);
+    const lbl = document.querySelector(`[data-bind-label="${t.id}"]`);
+    if (lbl) lbl.textContent = list.length ? decodeMaskShort(list[0].bank, list[0].mask) : "未绑定";
+  }
+  const zeroList = bindingsFor(25);
+  $("gyroZeroLbl").textContent = zeroList.length
+    ? zeroList.map((b) => decodeMaskShort(b.bank, b.mask)).join(" + ")
+    : "未绑定";
+}
+
+function updateSelectionUI() {
+  document.querySelectorAll(".ctrl").forEach((el) => {
+    const t = parseInt(el.dataset.target, 10);
+    el.classList.toggle("selected", t === selectedTarget);
+  });
+  document.querySelectorAll("#bindTable tr.row").forEach((el) => {
+    const t = parseInt(el.dataset.target, 10);
+    el.classList.toggle("selected", t === selectedTarget);
+  });
+  const connected = !!writer;
+  if (selectedTarget === null) {
+    $("selName").textContent = "未选中";
+    $("selChips").innerHTML = '<span class="muted">点击左侧手柄按键或下方列表项</span>';
+    $("btnBindSet").disabled = true;
+    $("btnBindAdd").disabled = true;
+    $("btnClear").disabled = true;
+    return;
+  }
+  const t = TARGETS[selectedTarget];
+  $("selName").textContent = t.name;
+  $("btnBindSet").disabled = !connected;
+  $("btnBindAdd").disabled = !connected;
+  $("btnClear").disabled = !connected;
+
+  const list = bindingsFor(selectedTarget);
+  const chips = $("selChips");
+  chips.innerHTML = "";
+  if (!list.length) {
+    chips.innerHTML = '<span class="muted">当前未绑定相机按键</span>';
+  } else {
+    for (const b of list) {
+      const span = document.createElement("span");
+      span.className = "chip";
+      span.innerHTML = `<span class="b">SW${b.bank}</span> ${decodeMaskShort(b.bank, b.mask)} <span class="muted">0x${b.mask.toString(16).padStart(8,"0")}</span>`;
+      chips.appendChild(span);
+    }
+  }
+  updateBannerButtons();
+}
+
+function clearTargetBinding(targetId) {
+  if (!writer || targetId === null || targetId === undefined) return;
+  if (listenTarget === targetId) listenTarget = null;
+  selectedTarget = targetId;
+  sendLine("CLR " + targetId);
+  setBanner(`已清除「${TARGETS[targetId].name}」的绑定。`, "ok");
+  updateSelectionUI();
+}
+
+function selectAndListen(targetId, mode) {
+  selectedTarget = targetId;
+  if (!writer) {
+    updateSelectionUI();
+    setBanner("请先点击右上角「连接 ESP32」再进行绑定。", "warn");
+    return;
+  }
+  listenTarget = targetId;
+  listenMode = mode;
+  const action = mode === "ADD" ? "追加绑定" : "替换绑定";
+  setBanner(`正在为「${TARGETS[targetId].name}」${action}：请现在按一下相机上的按键…`, "waiting");
+  updateSelectionUI();
+}
+
+// Wire events
+$("btnConnect").addEventListener("click", () => {
+  if (port) disconnectSerial();
+  else connectSerial();
+});
+$("btnRefresh").addEventListener("click", () => sendLine("GET"));
+$("btnMode").addEventListener("click", () => {
+  const m = $("modeSelect").value;
+  if (confirm(`切换为「${m === "0" ? "Xbox 360 (XInput)" : "通用 HID 手柄"}」并重启 ESP32？`)) {
+    sendLine("MODE " + m);
+  }
+});
+$("btnClearAll").addEventListener("click", async () => {
+  if (!writer) return;
+  const targetIds = [...new Set(bindings.map((b) => b.target))];
+  if (targetIds.length === 0) {
+    setBanner("当前没有任何绑定可清空。", "");
+    return;
+  }
+  if (!confirm(`确认清空全部 ${targetIds.length} 个按键的绑定？`)) return;
+  listenTarget = null;
+  updateBannerButtons();
+  for (const tid of targetIds) {
+    await sendLine("CLR " + tid);
+    await new Promise((r) => setTimeout(r, 30));
+  }
+  await sendLine("GET");
+  setBanner(`已清空全部 ${targetIds.length} 个按键的绑定。`, "ok");
+  logMsg(`已清空全部 ${targetIds.length} 个目标`);
+});
+$("btnReset").addEventListener("click", () => {
+  if (confirm("恢复所有按键为默认映射？")) {
+    listenTarget = null;
+    sendLine("RESET");
+    setBanner("已发送恢复默认命令。", "ok");
+  }
+});
+$("btnBannerClear").addEventListener("click", () => {
+  if (listenTarget !== null) clearTargetBinding(listenTarget);
+});
+$("btnCancel").addEventListener("click", () => {
+  listenTarget = null;
+  setBanner("已取消绑定。", "");
+  updateSelectionUI();
+});
+$("btnBindSet").addEventListener("click", () => {
+  if (selectedTarget !== null) selectAndListen(selectedTarget, "SET");
+});
+$("btnBindAdd").addEventListener("click", () => {
+  if (selectedTarget !== null) selectAndListen(selectedTarget, "ADD");
+});
+$("btnClear").addEventListener("click", () => {
+  if (selectedTarget !== null) clearTargetBinding(selectedTarget);
+});
+
+document.addEventListener("keydown", (ev) => {
+  const tag = ev.target && ev.target.tagName;
+  if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+  if (ev.key === "Escape" && listenTarget !== null) {
+    listenTarget = null;
+    setBanner("已取消绑定。", "");
+    updateSelectionUI();
+  } else if ((ev.key === "Backspace" || ev.key === "Delete") && writer && selectedTarget !== null) {
+    ev.preventDefault();
+    clearTargetBinding(selectedTarget);
+  }
+});
+
+document.querySelectorAll(".ctrl").forEach((el) => {
+  el.addEventListener("click", () => {
+    const t = parseInt(el.dataset.target, 10);
+    selectAndListen(t, $("chkAddMode").checked ? "ADD" : "SET");
+  });
+});
+
+function applySourceSliderMeta(src) {
+  const dz = $("gyroDz"), sc = $("gyroSc");
+  if (src === 2) {
+    $("gyroDzName").textContent = "圆形死区";
+    $("gyroDzUnit").textContent = " LSB";
+    dz.min = "0"; dz.max = "400"; dz.step = "5";
+    $("gyroScName").textContent = "满偏值 (越小越灵敏)";
+    $("gyroScUnit").textContent = "";
+    sc.min = "500"; sc.max = "12000"; sc.step = "100";
+  } else {
+    $("gyroDzName").textContent = "单格脉冲时长";
+    $("gyroDzUnit").textContent = " ms";
+    dz.min = "30"; dz.max = "300"; dz.step = "10";
+    $("gyroScName").textContent = "转动力度";
+    $("gyroScUnit").textContent = " %";
+    sc.min = "20"; sc.max = "100"; sc.step = "5";
+  }
+}
+
+function syncGyroUI() {
+  $("rsSource").value = String(gyroCfg.enabled);
+  applySourceSliderMeta(gyroCfg.enabled);
+  $("gyroXAxis").value = String(gyroCfg.x_axis);
+  $("gyroYAxis").value = String(gyroCfg.y_axis);
+  $("gyroXInv").checked = gyroCfg.x_sign < 0;
+  $("gyroYInv").checked = gyroCfg.y_sign < 0;
+  $("gyroDz").value = String(gyroCfg.deadzone);
+  $("gyroDzLbl").textContent = String(gyroCfg.deadzone);
+  $("gyroSc").value = String(gyroCfg.scale);
+  $("gyroScLbl").textContent = String(gyroCfg.scale);
+  updateGyroViz();
+}
+
+function gyroScale(raw, dz, sc, sign) {
+  const av = Math.abs(raw);
+  if (av <= dz) return 0;
+  const adj = raw > 0 ? (raw - dz) : (raw + dz);
+  return Math.max(-1, Math.min(1, (adj * sign) / Math.max(10, sc)));
+}
+
+function updateGyroViz() {
+  $("dValX").textContent = String(curDial[0]);
+  $("dValY").textContent = String(curDial[1]);
+  const adj = [curGyro[0] - gyroBias[0], curGyro[1] - gyroBias[1]];
+  $("gValX").textContent = String(adj[0]);
+  $("gValY").textContent = String(adj[1]);
+  const dot = $("gyroDot");
+  if (gyroCfg.enabled === 2) {
+    const active = !prevZeroHeld;
+    const dx = adj[0] * gyroCfg.x_sign;
+    const dy = adj[1] * gyroCfg.y_sign;
+    const mag = Math.hypot(dx, dy);
+    let nx = 0, ny = 0;
+    if (active && mag > gyroCfg.deadzone && mag > 1e-4) {
+      const norm = Math.min(1, (mag - gyroCfg.deadzone) / Math.max(10, gyroCfg.scale));
+      nx = (dx / mag) * norm;
+      ny = (dy / mag) * norm;
+    }
+    const hasBias = gyroBias[0] !== 0 || gyroBias[1] !== 0;
+    $("gBiasLbl").textContent = hasBias ? `零偏: ${gyroBias[0]}, ${gyroBias[1]}` : "";
+    $("gOut").textContent = `${Math.round(nx * 100)}%, ${Math.round(ny * 100)}%`;
+    dot.setAttribute("cx", (52 + nx * 38).toFixed(1));
+    dot.setAttribute("cy", (52 - ny * 38).toFixed(1));
+    dot.setAttribute("fill", active ? "#3fb950" : "#6e7681");
+  } else if (gyroCfg.enabled === 1) {
+    $("gBiasLbl").textContent = "";
+    $("gOut").textContent = `波轮 ${gyroCfg.deadzone}ms / ${gyroCfg.scale}%`;
+    dot.setAttribute("cx", "52");
+    dot.setAttribute("cy", "52");
+    dot.setAttribute("fill", "#58a6ff");
+  } else {
+    $("gBiasLbl").textContent = "";
+    $("gOut").textContent = "已关闭";
+    dot.setAttribute("cx", "52");
+    dot.setAttribute("cy", "52");
+    dot.setAttribute("fill", "#6e7681");
+  }
+}
+
+let gyroSendTimer = null;
+function pushGyroCfg(sourceChanged = false) {
+  const newSrc = parseInt($("rsSource").value, 10) || 0;
+  if (sourceChanged) {
+    applySourceSliderMeta(newSrc);
+    if (newSrc === 2) {
+      $("gyroDz").value = "20";
+      $("gyroSc").value = "4000";
+    } else if (newSrc === 1) {
+      $("gyroDz").value = "120";
+      $("gyroSc").value = "75";
+    }
+  }
+  gyroCfg = {
+    enabled: newSrc,
+    x_axis: 0,
+    y_axis: 1,
+    x_sign: $("gyroXInv").checked ? -1 : 1,
+    y_sign: $("gyroYInv").checked ? -1 : 1,
+    deadzone: parseInt($("gyroDz").value, 10) || 0,
+    scale: Math.max(10, parseInt($("gyroSc").value, 10) || (newSrc === 2 ? 4000 : 75)),
+  };
+  $("gyroDzLbl").textContent = String(gyroCfg.deadzone);
+  $("gyroScLbl").textContent = String(gyroCfg.scale);
+  updateGyroViz();
+  if (!writer) return;
+  if (gyroSendTimer) clearTimeout(gyroSendTimer);
+  gyroSendTimer = setTimeout(() => {
+    const c = gyroCfg;
+    sendLine(`GYRO ${c.enabled} ${c.x_axis} ${c.y_axis} ${c.x_sign} ${c.y_sign} ${c.deadzone} ${c.scale}`);
+  }, 60);
+}
+
+$("rsSource").addEventListener("change", () => pushGyroCfg(true));
+["gyroXAxis", "gyroYAxis", "gyroXInv", "gyroYInv", "gyroDz", "gyroSc"].forEach((id) => {
+  $(id).addEventListener("input", () => pushGyroCfg(false));
+  $(id).addEventListener("change", () => pushGyroCfg(false));
+});
+$("btnGyroBindZero").addEventListener("click", () => selectAndListen(25, "SET"));
+$("btnGyroZeroNow").addEventListener("click", () => {
+  gyroBias = [...curGyro];
+  updateGyroViz();
+  sendLine("ZERO");
+});
+
+syncGyroUI();
+renderBindings();
+updateSelectionUI();
+</script>
+</body>
+</html>
