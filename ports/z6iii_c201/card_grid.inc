@@ -149,7 +149,26 @@ static int native_grid_hooks(int install){
   else if(*(const uint32_t *)h[i].address!=after){*(uint32_t *)(h[i].address+DELTA)=after;z63_c201_cache_sync_exec((void *)(h[i].address+DELTA),4);}
  }return 1;
 }
-static void native_grid_unhook(void){(void)native_grid_hooks(-1);}
+static void native_grid_unhook(void){
+ if(STATE->magic==0x53565250){
+  grid_adapter_t *g=__atomic_load_n(&STATE->grid,__ATOMIC_ACQUIRE);
+  if(g&&ram_ptr_ok(g)&&__atomic_load_n(&g->published,__ATOMIC_ACQUIRE)){
+   for(unsigned mode=0;mode<2;mode++){
+    uint8_t *menu=native_menu(native_grid_binding[mode].menu);
+    uint8_t *desc=menu?*(uint8_t **)(menu+0x50):NULL;
+    if(menu&&desc){
+     if(stock_ptr_ok(g->stock_callbacks[mode]))
+      *(const void **)(menu+0x28)=g->stock_callbacks[mode];
+     *(const void **)(desc+0x10)=(const void *)native_grid_binding[mode].rows;
+     *(const void **)(desc+0x18)=(const void *)native_grid_binding[mode].events;
+     *(uint16_t *)(desc+0x20)=(uint16_t)native_grid_binding[mode].count;
+    }
+   }
+   __atomic_store_n(&g->published,0,__ATOMIC_RELEASE);
+  }
+ }
+ (void)native_grid_hooks(-1);
+}
 static int native_grid_publish(void){
  grid_adapter_t *g=STATE->grid;if(!native_grid_hooks(0))return 0;
  for(unsigned mode=0;mode<2;mode++){
@@ -169,6 +188,7 @@ static int native_grid_publish(void){
    list->events[i]=list->actions[i];
   }
   memcpy(list->callbacks,callbacks,sizeof(list->callbacks));list->callbacks[0]=(uintptr_t)native_grid_populate;
+  g->stock_callbacks[mode]=callbacks;
   g->stock_populate[mode]=callbacks[0];g->stock_select[mode]=native_grid_binding[mode].select;
  }
  native_grid_hooks(1);

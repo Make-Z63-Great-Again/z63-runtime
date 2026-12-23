@@ -90,6 +90,22 @@ static uint64_t descriptor(uintptr_t address)
     return 0;
 }
 
+static uint64_t l2_entry(uintptr_t address)
+{
+    volatile const uint64_t *l1 = (const uint64_t *)ttbr0();
+    uint64_t parent = l1[(address >> 30) & 511u];
+    if ((parent & 3u) != 3u)
+        return 0;
+    volatile const uint64_t *l2 = (const uint64_t *)(parent & PA_MASK);
+    return l2[(address >> 21) & 511u];
+}
+
+static int pool_is_split(void)
+{
+    return l2_entry(POOL) == (POOL_TABLE | 3u) &&
+           l2_entry(POOL + ALIAS_DELTA) == (POOL_ALIAS_TABLE | 3u);
+}
+
 static void clean(uintptr_t address, size_t size)
 {
     uintptr_t end = address + size;
@@ -148,9 +164,20 @@ static int split_block(uintptr_t address, uint64_t original, uintptr_t table_add
     return 1;
 }
 
+static z63_status_t protect(void *ctx, uintptr_t address, size_t size, uint32_t flags);
+
 static int prepare_pages(board_t *board)
 {
     uintptr_t alias = POOL + ALIAS_DELTA;
+    if (pool_is_split()) {
+        board->table = (uint64_t *)POOL_TABLE;
+        if (protect(board, POOL, POOL_END - POOL, 6u) != Z63_OK) {
+            board->table = NULL;
+            return 0;
+        }
+        board->pool_alias_pte = descriptor(alias);
+        return 1;
+    }
     if (descriptor(POOL) != TARGET_POOL_DESCRIPTOR ||
         !split_block(alias, TARGET_POOL_ALIAS_DESCRIPTOR, POOL_ALIAS_TABLE,
                      alias, POOL_END + ALIAS_DELTA, 0, AP_RO | PXN | UXN) ||
@@ -462,20 +489,91 @@ static int mounted(const ultra_boot_t *boot)
 
 static int stock_pages(void)
 {
-    return *(volatile const uint32_t *)STARTUP == TARGET_STARTUP_WORD &&
-           descriptor(POOL) == TARGET_POOL_DESCRIPTOR &&
-           descriptor(POOL + ALIAS_DELTA) == TARGET_POOL_ALIAS_DESCRIPTOR;
+    if (*(volatile const uint32_t *)STARTUP != TARGET_STARTUP_WORD)
+        return 0;
+    if (descriptor(POOL) == TARGET_POOL_DESCRIPTOR &&
+        descriptor(POOL + ALIAS_DELTA) == TARGET_POOL_ALIAS_DESCRIPTOR)
+        return 1;
+    return pool_is_split();
 }
+
+/* C2.01: never start mapping while shutdown is pending. The Loader handles
+ * card selection. Check the UI here because only Z63RT needs My Menu. */
+static int power_on(void)
+{
+    const uintptr_t state = 0xa035cef28ULL;
+    return (descriptor(state) & 1u) && *(volatile const uint32_t *)state == 1u &&
+           !*(volatile const uint32_t *)(state + 24u) &&
+           !*(volatile const uint8_t *)(state + 13u);
+}
+
+static int menu_ready(void)
+{
+    const uintptr_t page = 0xa0291a7f0ULL, desc = 0xa028cd750ULL;
+    return (descriptor(page) & 1u) && (descriptor(desc) & 1u) &&
+           *(volatile const uint32_t *)page == 0x03f70002u &&
+           *(volatile const uintptr_t *)(page + 0x50u) == desc &&
+           *(volatile const uint32_t *)desc == 0x80001002u &&
+           *(volatile const uint16_t *)(desc + 0x20u) == 24u;
+}
+
+#ifdef Z63_ENTRY_DIAG
+/* Use stack storage only. The runtime pool may not be available yet. */
+static void mark(const ultra_boot_t *boot, const char *stage, unsigned polls)
+{
+    if (!mounted(boot) || !power_on()) return;
+    char name[] = "A:\\FENESTRA\\ENTRY.LOG";
+    name[0] = (char)boot->boot_drive;
+    uint8_t buf[64] __attribute__((aligned(64))) = {0};
+    unsigned n = 0;
+    while (*stage && n < 48) buf[n++] = (uint8_t)*stage++;
+    buf[n++] = ' ';
+    buf[n++] = (uint8_t)boot->boot_drive;
+    buf[n++] = ' ';
+    buf[n++] = (uint8_t)('0' + polls / 100u);
+    buf[n++] = (uint8_t)('0' + polls / 10u % 10u);
+    buf[n++] = (uint8_t)('0' + polls % 10u);
+    buf[n++] = '\n';
+    int32_t fd = CARD_OPEN(name, 0x301, 0);
+    if (fd < 0) return;
+    uint32_t written = 0;
+    clean((uintptr_t)buf, n);
+    (void)((int32_t (*)(int32_t, const void *, uint32_t, uint32_t *))TARGET_CARD_WRITE)(
+        fd, buf, n, &written);
+    (void)CARD_CLOSE(fd);
+}
+#else
+#define mark(boot, stage, polls) ((void)0)
+#endif
 
 /* The loader supplies the worker. Never save the borrowed boot pointer. */
 void entry(const ultra_boot_t *boot)
 {
-    if (!ultra_valid(boot) || !ultra_identity_valid(boot) ||
-        !mounted(boot) || !stock_pages()) return;
-    for (unsigned i = 0; i < 20; ++i) {
-        if (((int32_t (*)(uint32_t))0x4018ddc8ULL)(100) || !mounted(boot)) return;
+    if (!ultra_valid(boot) || !ultra_identity_valid(boot)) return;
+    unsigned polls = 0;
+    for (;;) {
+        if (!mounted(boot) || !power_on()) return;
+        if (stock_pages() && menu_ready()) break;
+        if (polls == 100u) {
+            if (!stock_pages()) {
+                mark(boot, "PAGES", polls);
+                return;
+            }
+            /* The Port can retry menu publication. Do not block other plugins. */
+            break;
+        }
+        if (!polls) mark(boot, "WAIT", polls);
+        if (((int32_t (*)(uint32_t))0x4018ddc8ULL)(20u)) {
+            mark(boot, "DELAY_ERR", polls);
+            return;
+        }
+        ++polls;
     }
-    if (!stock_pages()) return;
+    mark(boot, "RUN", polls);
+    if (!mounted(boot) || !power_on() || !stock_pages()) return;
     run_runtime(boot);
-    if (mounted(boot)) startup_trace();
+    if (mounted(boot) && power_on()) {
+        startup_trace();
+        mark(boot, "RETURN", polls);
+    }
 }

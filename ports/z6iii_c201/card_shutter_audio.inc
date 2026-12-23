@@ -5,6 +5,14 @@
  * (0xa03ab9640..0xa03ab9778, stride 0x10: uint64_t ptr at +0x00,
  * uint32_t len at +0x08) in RAM. Slot 19 +0x0c holds 0x42 and is untouched.
  *
+ * Confirmed 4-slot-per-type layout (Types A-E) in eg2010_0201i0.bi:
+ *   i % 4 == 0 (0,4,8,12,16): short-exposure single shot & preview (0x40f895a4)
+ *   i % 4 == 1 (1,5,9,13,17): long-exposure shutter start (1st curtain)
+ *   i % 4 == 2 (2,6,10,14,18): long-exposure shutter end (2nd curtain)
+ *   i % 4 == 3 (3,7,11,15,19): continuous burst (Ch/Cl)
+ * Custom WAV audio is written to i % 4 != 2; i % 4 == 2 gets silence so long
+ * exposures play the shutter sound only once on shutter start.
+ *
  * The shutter engine submits a descriptor as one PCM submission (w1 = byte
  * length, w2 = 1), and that submission's frame count is 16-bit. At 48 kHz the
  * useful maximum is therefore 65535 frames. 65472 frames (1364 ms, 261888 B)
@@ -12,9 +20,12 @@
  * (1.84 s) WAV is too long for one submission and was silent on camera;
  * lengths above this cap are truncated here. They cannot be chained through
  * the stock descriptor path. */
-#define SHUTTER_AUDIO_MAGIC 0x4133365Au
-#define SHUTTER_DESC_BASE 0xa03ab9640ULL
-#define SHUTTER_DESC_COUNT 20u
+#define SHUTTER_AUDIO_MAGIC  0x4133365Au
+#define SHUTTER_DESC_BASE    0xa03ab9640ULL
+#define SHUTTER_DESC_COUNT   20u
+#define SHUTTER_SPLIT_PC     0x40f88fb4ULL
+#define SHUTTER_SPLIT_ORIG   0x7100169fu /* cmp w20, #5 */
+#define SHUTTER_SPLIT_SINGLE 0x14000014u /* b #0x40f89004 */
 #define SHUTTER_PCM_FRAMES 65472u
 _Static_assert(SHUTTER_PCM_FRAMES <= 65535u, "shutter PCM submission frame limit");
 #define SHUTTER_PCM_SAMPLES (SHUTTER_PCM_FRAMES * 2u)
@@ -31,6 +42,7 @@ struct shutter_audio_state {
     uint32_t stock_crc;
     uint32_t stock_count;
     char last_wav_path[96];
+    int16_t silent_pcm[SHUTTER_SILENT_BYTES / 2u] __attribute__((aligned(64)));
     int16_t pcm[SHUTTER_PCM_SAMPLES] __attribute__((aligned(64)));
 };
 
@@ -277,6 +289,33 @@ static int shutter_audio_load_wav(shutter_audio_state_t *s, uint32_t gain_pct, u
     return ok;
 }
 
+static void shutter_audio_patch_split(int enable)
+{
+    uint32_t want = enable ? SHUTTER_SPLIT_ORIG : SHUTTER_SPLIT_SINGLE;
+    uint32_t next = enable ? SHUTTER_SPLIT_SINGLE : SHUTTER_SPLIT_ORIG;
+    if (*(const uint32_t *)SHUTTER_SPLIT_PC == want) {
+        *(uint32_t *)(SHUTTER_SPLIT_PC + DELTA) = next;
+        z63_c201_cache_sync_exec((void *)(SHUTTER_SPLIT_PC + DELTA), 4);
+    }
+}
+
+static void shutter_audio_restore(void)
+{
+    shutter_audio_patch_split(0);
+    if (STATE->magic != 0x53565250) {
+        return;
+    }
+    shutter_audio_state_t *s = STATE->shutter_audio;
+    if (!s || !ram_ptr_ok(s) || !s->saved || !s->active) {
+        return;
+    }
+    for (uint32_t i = 0; i < SHUTTER_DESC_COUNT; i++) {
+        shutter_audio_write_slot(i, s->stock_ptr[i], s->stock_len[i]);
+    }
+    __asm__ volatile("dsb sy" ::: "memory");
+    s->active = 0u;
+}
+
 static void shutter_audio_apply(const void *data, size_t len)
 {
     if (!data || len != sizeof(shutter_audio_table_wire_t)) {
@@ -304,11 +343,7 @@ static void shutter_audio_apply(const void *data, size_t len)
         (s->has_stock_crc && tbl->crc32 == s->stock_crc &&
          tbl->sample_count == s->stock_count && tbl->gain_pct == 100u);
     if (is_stock) {
-        for (uint32_t i = 0; i < SHUTTER_DESC_COUNT; i++) {
-            shutter_audio_write_slot(i, s->stock_ptr[i], s->stock_len[i]);
-        }
-        __asm__ volatile("dsb sy" ::: "memory");
-        s->active = 0u;
+        shutter_audio_restore();
         return;
     }
     uint32_t out_bytes = 0;
@@ -334,11 +369,18 @@ static void shutter_audio_apply(const void *data, size_t len)
         out_bytes = shutter_audio_pad_frames(s, count * 3u);
     }
     shutter_audio_clean_dma(s->pcm, out_bytes);
+    shutter_audio_clean_dma(s->silent_pcm, SHUTTER_SILENT_BYTES);
     uint64_t pcm_ptr = (uint64_t)(uintptr_t)s->pcm;
+    uint64_t silent_ptr = (uint64_t)(uintptr_t)s->silent_pcm;
     for (uint32_t i = 0; i < SHUTTER_DESC_COUNT; i++) {
-        shutter_audio_write_slot(i, pcm_ptr, out_bytes);
+        if ((i & 3u) == 2u) {
+            shutter_audio_write_slot(i, silent_ptr, SHUTTER_SILENT_BYTES);
+        } else {
+            shutter_audio_write_slot(i, pcm_ptr, out_bytes);
+        }
     }
     __asm__ volatile("dsb sy" ::: "memory");
+    shutter_audio_patch_split(1);
     s->active = 1u;
 }
 
